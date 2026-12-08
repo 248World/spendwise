@@ -1,0 +1,2 @@
+-- Intentionally empty. SpendWise ships no fake financial data.
+-- Default categories live in migrations/20261208000003_seed_categories.sql.

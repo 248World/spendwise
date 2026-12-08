@@ -1,0 +1,365 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { Pool, type PoolClient } from "pg";
+import { randomUUID } from "node:crypto";
+
+const DATABASE_URL =
+  process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+const pool = new Pool({ connectionString: DATABASE_URL, max: 20 });
+
+/** Runs fn as an authenticated user inside ONE transaction, like a single RPC call. */
+async function asUser<T>(uid: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local role authenticated");
+    await c.query(
+      "select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)",
+      [uid, JSON.stringify({ sub: uid, role: "authenticated" })]
+    );
+    const r = await fn(c);
+    await c.query("commit");
+    return r;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+const asAnon = async <T,>(fn: (c: PoolClient) => Promise<T>) => {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local role anon");
+    const r = await fn(c);
+    await c.query("commit");
+    return r;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+};
+
+const newUser = async () => {
+  const id = randomUUID();
+  await pool.query("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@test.local`]);
+  return id;
+};
+
+const api = {
+  account: (u: string, name: string, type = "bank", cur = "MAD", opening = 0, od = false) =>
+    asUser(u, async (c) =>
+      (await c.query("select public.create_account($1,$2::account_type,$3,$4::bigint,$5) id", [name, type, cur, opening, od])).rows[0].id as string),
+  income: (u: string, acc: string, amt: number, extra: { cat?: string; key?: string } = {}) =>
+    asUser(u, async (c) =>
+      (await c.query("select public.record_income(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_counterparty=>'Employer', p_key=>$4) id", [acc, amt, extra.cat ?? null, extra.key ?? null])).rows[0].id as string),
+  expense: (u: string, acc: string, amt: number, extra: { cat?: string; key?: string } = {}) =>
+    asUser(u, async (c) =>
+      (await c.query("select public.record_expense(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_counterparty=>'Shop', p_payment_method=>'card', p_key=>$4) id", [acc, amt, extra.cat ?? null, extra.key ?? null])).rows[0].id as string),
+  transfer: (u: string, from: string, to: string, amt: number, extra: { goal?: string; key?: string } = {}) =>
+    asUser(u, async (c) =>
+      (await c.query("select public.record_transfer(p_from_account=>$1::uuid, p_to_account=>$2::uuid, p_amount=>$3::bigint, p_goal_id=>$4::uuid, p_key=>$5) id", [from, to, amt, extra.goal ?? null, extra.key ?? null])).rows[0].id as string),
+  reverse: (u: string, tx: string, key?: string) =>
+    asUser(u, async (c) =>
+      (await c.query("select public.reverse_transaction($1::uuid, 'test', $2) id", [tx, key ?? null])).rows[0].id as string),
+  balance: (u: string, acc: string) =>
+    asUser(u, async (c) => Number((await c.query("select current_balance b from accounts where id=$1", [acc])).rows[0].b)),
+  count: (u: string, sql: string, params: unknown[] = []) =>
+    asUser(u, async (c) => Number((await c.query(sql, params)).rows[0].n)),
+  reconcileOk: (u: string) =>
+    asUser(u, async (c) => (await c.query("select * from public.reconcile_accounts()")).rows.every((r) => r.ok)),
+  category: async (kind: string, name: string) =>
+    (await pool.query("select id from categories where user_id is null and kind=$1::category_kind and name=$2", [kind, name])).rows[0].id as string,
+};
+
+let A: string, B: string;
+beforeAll(async () => {
+  A = await newUser();
+  B = await newUser();
+});
+afterAll(async () => {
+  await pool.end();
+});
+
+describe("income and expenses", () => {
+  it("creates an account with the opening balance", async () => {
+    const acc = await api.account(A, "Main", "bank", "MAD", 10_000);
+    expect(await api.balance(A, acc)).toBe(10_000);
+  });
+  it("income increases the balance; expense deducts it; ledger reconciles", async () => {
+    const acc = await api.account(A, "Wallet", "cash", "MAD", 0);
+    await api.income(A, acc, 50_000, { cat: await api.category("income", "Salary") });
+    await api.expense(A, acc, 12_345, { cat: await api.category("expense", "Groceries") });
+    expect(await api.balance(A, acc)).toBe(37_655);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("rejects zero and negative amounts", async () => {
+    const acc = await api.account(A, "Neg", "cash", "MAD", 1000);
+    for (const bad of [0, -5]) {
+      await expect(api.income(A, acc, bad)).rejects.toThrow(/invalid_amount/);
+      await expect(api.expense(A, acc, bad)).rejects.toThrow(/invalid_amount/);
+      await expect(api.transfer(A, acc, acc, bad)).rejects.toThrow(/invalid_amount/);
+    }
+  });
+  it("blocks overspending by default, allows it on overdraft accounts", async () => {
+    const acc = await api.account(A, "Tight", "cash", "MAD", 1000);
+    await expect(api.expense(A, acc, 1001)).rejects.toThrow(/insufficient_funds/);
+    expect(await api.balance(A, acc)).toBe(1000);
+    const od = await api.account(A, "Overdraft", "bank", "MAD", 1000, true);
+    await api.expense(A, od, 1500);
+    expect(await api.balance(A, od)).toBe(-500);
+  });
+  it("rejects a category of the wrong kind", async () => {
+    const acc = await api.account(A, "Cat", "cash", "MAD", 1000);
+    await expect(api.expense(A, acc, 100, { cat: await api.category("income", "Salary") })).rejects.toThrow(/invalid_category/);
+  });
+  it("has no floating point drift (0.1 + 0.2 style sums)", async () => {
+    const acc = await api.account(A, "Float", "cash", "USD", 0);
+    for (let i = 0; i < 10; i++) await api.income(A, acc, 10); // ten times 0.10
+    expect(await api.balance(A, acc)).toBe(100);
+  });
+});
+
+describe("transfers and savings", () => {
+  it("moves money atomically and does not count as income or expense", async () => {
+    const from = await api.account(A, "T-from", "bank", "MAD", 10_000);
+    const to = await api.account(A, "T-to", "savings", "MAD", 0);
+    await api.transfer(A, from, to, 4_000);
+    expect(await api.balance(A, from)).toBe(6_000);
+    expect(await api.balance(A, to)).toBe(4_000);
+    const n = await api.count(A, "select count(*) n from transactions where account_id in ($1,$2) and type in ('income','expense')", [from, to]);
+    expect(n).toBe(0);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("rolls back fully when funds are insufficient", async () => {
+    const from = await api.account(A, "R-from", "bank", "MAD", 100);
+    const to = await api.account(A, "R-to", "bank", "MAD", 0);
+    await expect(api.transfer(A, from, to, 101)).rejects.toThrow(/insufficient_funds/);
+    expect(await api.balance(A, from)).toBe(100);
+    expect(await api.balance(A, to)).toBe(0);
+  });
+  it("rejects transfers across currencies", async () => {
+    const mad = await api.account(A, "C-mad", "bank", "MAD", 1000);
+    const usd = await api.account(A, "C-usd", "bank", "USD", 0);
+    await expect(api.transfer(A, mad, usd, 100)).rejects.toThrow(/currency_mismatch/);
+  });
+  it("savings goal progress follows transfers, not income; reversal removes progress", async () => {
+    const bank = await api.account(A, "G-bank", "bank", "MAD", 0);
+    const sav = await api.account(A, "G-sav", "savings", "MAD", 0);
+    await api.income(A, bank, 100_000);
+    const goal = await asUser(A, async (c) => (await c.query(
+      "insert into savings_goals (user_id,name,target_amount,currency,account_id) values ($1,'Trip',50000,'MAD',$2) returning id", [A, sav])).rows[0].id);
+    await api.income(A, sav, 9_999); // income straight into savings is NOT progress
+    const tid = await api.transfer(A, bank, sav, 20_000, { goal });
+    const prog = async () => asUser(A, async (c) => Number((await c.query("select saved_amount s from goal_progress where goal_id=$1", [goal])).rows[0].s));
+    expect(await prog()).toBe(20_000);
+    const inLeg = (await pool.query("select id from transactions where transfer_id=$1 and type='transfer_in'", [tid])).rows[0].id;
+    await api.reverse(A, inLeg);
+    expect(await prog()).toBe(0);
+  });
+  it("goal contributions require a savings account", async () => {
+    const bank = await api.account(A, "GR-bank", "bank", "MAD", 1000);
+    const other = await api.account(A, "GR-other", "bank", "MAD", 0);
+    const goal = await asUser(A, async (c) => (await c.query(
+      "insert into savings_goals (user_id,name,target_amount,currency) values ($1,'X',5000,'MAD') returning id", [A])).rows[0].id);
+    await expect(api.transfer(A, bank, other, 100, { goal })).rejects.toThrow(/goal_requires_savings_account/);
+  });
+});
+
+describe("reversals and audit trail", () => {
+  it("reversing income restores the balance and cannot be repeated", async () => {
+    const acc = await api.account(A, "Rev1", "bank", "MAD", 0);
+    const tx = await api.income(A, acc, 5_000);
+    await api.reverse(A, tx);
+    expect(await api.balance(A, acc)).toBe(0);
+    await expect(api.reverse(A, tx)).rejects.toThrow(/already_reversed/);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("reversing a transfer undoes both legs; fails atomically if funds are gone", async () => {
+    const a = await api.account(A, "Rev-a", "bank", "MAD", 1_000);
+    const b = await api.account(A, "Rev-b", "bank", "MAD", 0);
+    const tid = await api.transfer(A, a, b, 1_000);
+    const out = (await pool.query("select id from transactions where transfer_id=$1 and type='transfer_out'", [tid])).rows[0].id;
+    await api.expense(A, b, 400); // some of the money is already spent
+    await expect(api.reverse(A, out)).rejects.toThrow(/insufficient_funds/);
+    expect(await api.balance(A, a)).toBe(0);
+    expect(await api.balance(A, b)).toBe(600);
+    await api.income(A, b, 400);
+    await api.reverse(A, out);
+    expect(await api.balance(A, a)).toBe(1_000);
+    expect(await api.balance(A, b)).toBe(0);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("writes audit entries and keeps them append-only", async () => {
+    const acc = await api.account(A, "Aud", "bank", "MAD", 1000);
+    const tx = await api.expense(A, acc, 100);
+    await asUser(A, (c) => c.query("select public.update_transaction_details($1::uuid,'Edited','note',null)", [tx]));
+    await api.reverse(A, tx);
+    const actions = await asUser(A, async (c) => (await c.query("select action from audit_logs where entity_id=$1 order by created_at", [tx])).rows.map((r) => r.action));
+    expect(actions).toEqual(expect.arrayContaining(["transaction.expense", "transaction.edit", "transaction.reverse"]));
+    await expect(pool.query("delete from audit_logs where entity_id=$1", [tx])).rejects.toThrow(/audit_immutable/);
+    await expect(pool.query("update audit_logs set action='x' where entity_id=$1", [tx])).rejects.toThrow(/audit_immutable/);
+  });
+  it("ledger rows cannot be deleted or have amounts changed, even by a superuser", async () => {
+    const acc = await api.account(A, "Imm", "bank", "MAD", 1000);
+    const tx = await api.expense(A, acc, 100);
+    await expect(pool.query("delete from transactions where id=$1", [tx])).rejects.toThrow(/ledger_immutable/);
+    await expect(pool.query("update transactions set amount=1 where id=$1", [tx])).rejects.toThrow(/ledger_immutable/);
+  });
+});
+
+describe("duplicate submissions", () => {
+  it("the same idempotency key posts once", async () => {
+    const acc = await api.account(A, "Idem", "bank", "MAD", 0);
+    const key = randomUUID();
+    const [x, y] = [await api.income(A, acc, 700, { key }), await api.income(A, acc, 700, { key })];
+    expect(x).toBe(y);
+    expect(await api.balance(A, acc)).toBe(700);
+  });
+  it("reusing a key with different data is rejected", async () => {
+    const acc = await api.account(A, "Idem2", "bank", "MAD", 0);
+    const key = randomUUID();
+    await api.income(A, acc, 700, { key });
+    await expect(api.income(A, acc, 800, { key })).rejects.toThrow(/idempotency_key_reused/);
+  });
+  it("10 simultaneous submissions with one key post exactly once", async () => {
+    const acc = await api.account(A, "Idem3", "bank", "MAD", 0);
+    const key = randomUUID();
+    const ids = await Promise.all(Array.from({ length: 10 }, () => api.income(A, acc, 100, { key })));
+    expect(new Set(ids).size).toBe(1);
+    expect(await api.balance(A, acc)).toBe(100);
+  });
+});
+
+describe("concurrency", () => {
+  it("parallel expenses can never overspend: 10 x 30 against 100 allows exactly 3", async () => {
+    const acc = await api.account(A, "Race", "bank", "MAD", 100);
+    const res = await Promise.allSettled(Array.from({ length: 10 }, () => api.expense(A, acc, 30)));
+    expect(res.filter((r) => r.status === "fulfilled").length).toBe(3);
+    expect(await api.balance(A, acc)).toBe(10);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("opposite transfers in parallel do not deadlock and keep the total constant", async () => {
+    const a = await api.account(A, "Dl-a", "bank", "MAD", 10_000);
+    const b = await api.account(A, "Dl-b", "bank", "MAD", 10_000);
+    const jobs = Array.from({ length: 30 }, (_, i) => (i % 2 ? api.transfer(A, a, b, 50) : api.transfer(A, b, a, 70)));
+    const res = await Promise.allSettled(jobs);
+    expect(res.every((r) => r.status === "fulfilled")).toBe(true);
+    expect((await api.balance(A, a)) + (await api.balance(A, b))).toBe(20_000);
+    expect(await api.reconcileOk(A)).toBe(true);
+  });
+  it("two simultaneous reversals of the same transaction succeed only once", async () => {
+    const acc = await api.account(A, "RevRace", "bank", "MAD", 0);
+    const tx = await api.income(A, acc, 1_000);
+    const res = await Promise.allSettled([api.reverse(A, tx), api.reverse(A, tx), api.reverse(A, tx)]);
+    expect(res.filter((r) => r.status === "fulfilled").length).toBe(1);
+    expect(await api.balance(A, acc)).toBe(0);
+  });
+});
+
+describe("budgets", () => {
+  it("tracks spending per category and excludes transfers and reversed expenses", async () => {
+    const A = await newUser(); // fresh user so other tests' spending does not leak in
+    const acc = await api.account(A, "Bud", "bank", "MAD", 100_000);
+    const sav = await api.account(A, "Bud-sav", "savings", "MAD", 0);
+    const groceries = await api.category("expense", "Groceries");
+    const shopping = await api.category("expense", "Shopping");
+    await asUser(A, (c) => c.query("insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,date_trunc('month',current_date)::date,'MAD',20000)", [A, groceries]));
+    await api.expense(A, acc, 7_000, { cat: groceries });
+    const gone = await api.expense(A, acc, 3_000, { cat: groceries });
+    await api.expense(A, acc, 9_999, { cat: shopping });
+    await api.transfer(A, acc, sav, 5_000);
+    await api.reverse(A, gone);
+    const spent = await asUser(A, async (c) => Number((await c.query(
+      "select coalesce(sum(amount),0) n from transactions where user_id=$1 and category_id=$2 and type='expense' and status='posted' and date_trunc('month',occurred_on)=date_trunc('month',current_date)", [A, groceries])).rows[0].n));
+    expect(spent).toBe(7_000);
+  });
+  it("only one budget per category per month", async () => {
+    const cat = await api.category("expense", "Transport");
+    const ins = () => asUser(A, (c) => c.query("insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,'2030-01-01','MAD',100)", [A, cat]));
+    await ins();
+    await expect(ins()).rejects.toThrow(/duplicate key/);
+  });
+});
+
+describe("RLS isolation: User A vs User B", () => {
+  let accA: string, txA: string, budA: string, goalA: string, customCatA: string;
+  beforeAll(async () => {
+    accA = await api.account(A, "Private", "bank", "MAD", 5_000);
+    txA = await api.expense(A, accA, 100);
+    customCatA = await asUser(A, async (c) => (await c.query("insert into categories (user_id,name,kind) values ($1,'Secret Cat','expense') returning id", [A])).rows[0].id);
+    budA = await asUser(A, async (c) => (await c.query("insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,'2031-01-01','MAD',100) returning id", [A, customCatA])).rows[0].id);
+    goalA = await asUser(A, async (c) => (await c.query("insert into savings_goals (user_id,name,target_amount,currency) values ($1,'G',100,'MAD') returning id", [A])).rows[0].id);
+  });
+  it("B cannot read any of A's rows", async () => {
+    for (const t of ["accounts", "transactions", "budgets", "savings_goals", "goal_contributions", "audit_logs"]) {
+      expect(await api.count(B, `select count(*) n from ${t}`), t).toBe(0);
+    }
+    expect(await api.count(B, "select count(*) n from categories where id=$1", [customCatA])).toBe(0);
+    expect(await api.count(B, "select count(*) n from goal_progress where goal_id=$1", [goalA])).toBe(0);
+  });
+  it("B cannot modify or delete A's rows", async () => {
+    const touched = await asUser(B, async (c) => {
+      const r1 = await c.query("update budgets set limit_amount=1 where id=$1", [budA]);
+      const r2 = await c.query("delete from budgets where id=$1", [budA]);
+      const r3 = await c.query("update savings_goals set name='hacked' where id=$1", [goalA]);
+      const r4 = await c.query("delete from savings_goals where id=$1", [goalA]);
+      const r5 = await c.query("update categories set name='hacked' where id=$1", [customCatA]);
+      return [r1.rowCount, r2.rowCount, r3.rowCount, r4.rowCount, r5.rowCount];
+    });
+    expect(touched).toEqual([0, 0, 0, 0, 0]);
+    expect(await api.count(A, "select count(*) n from budgets where id=$1 and limit_amount=100", [budA])).toBe(1);
+  });
+  it("B cannot spend from, transfer from, or reverse A's records", async () => {
+    const accB = await api.account(B, "B-main", "bank", "MAD", 1_000);
+    await expect(api.expense(B, accA, 10)).rejects.toThrow(/account_not_found/);
+    await expect(api.income(B, accA, 10)).rejects.toThrow(/account_not_found/);
+    await expect(api.transfer(B, accA, accB, 10)).rejects.toThrow(/account_not_found/);
+    await expect(api.transfer(B, accB, accA, 10)).rejects.toThrow(/account_not_found/);
+    await expect(api.reverse(B, txA)).rejects.toThrow(/transaction_not_found/);
+    expect(await api.balance(A, accA)).toBe(4_900);
+  });
+  it("B cannot attach A's category or goal to B's own data", async () => {
+    const accB = await api.account(B, "B-two", "bank", "MAD", 1_000);
+    await expect(api.expense(B, accB, 10, { cat: customCatA })).rejects.toThrow(/invalid_category/);
+    await expect(asUser(B, (c) => c.query("insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,'2032-01-01','MAD',5)", [B, customCatA]))).rejects.toThrow(/row-level security/);
+    const savB = await api.account(B, "B-sav", "savings", "MAD", 0);
+    await expect(api.transfer(B, accB, savB, 10, { goal: goalA })).rejects.toThrow(/goal_not_found/);
+  });
+  it("users cannot write money tables directly, not even their own", async () => {
+    await expect(asUser(A, (c) => c.query("update accounts set current_balance = 999999999 where id=$1", [accA]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("insert into transactions (user_id,account_id,type,direction,amount,currency,description) values ($1,$2,'income','credit',100,'MAD','x')", [A, accA]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("delete from transactions where id=$1", [txA]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("delete from audit_logs"))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("insert into audit_logs (user_id,action,entity_type) values ($1,'fake','x')", [A]))).rejects.toThrow(/permission denied/);
+  });
+  it("A cannot create rows owned by B", async () => {
+    await expect(asUser(A, (c) => c.query("insert into savings_goals (user_id,name,target_amount,currency) values ($1,'steal',1,'MAD')", [B]))).rejects.toThrow(/row-level security/);
+    await expect(asUser(A, (c) => c.query("update profiles set display_name='x' where id=$1", [B]).then((r) => { if (r.rowCount) throw new Error("modified"); }))).resolves.toBeUndefined();
+  });
+  it("anonymous callers get nothing and cannot call the functions", async () => {
+    await expect(asAnon((c) => c.query("select * from accounts"))).rejects.toThrow(/permission denied/);
+    await expect(asAnon((c) => c.query("select public.create_account('x','bank','MAD',0,false)"))).rejects.toThrow(/permission denied/);
+  });
+  it("internal helper functions are not callable by users", async () => {
+    await expect(asUser(A, (c) => c.query("select public._post_single('income',$1::uuid,100,null,null,null,null,null,null,null)", [accA]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("select public.write_audit($1::uuid,'x','y',null,null,null)", [A]))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("lifecycle", () => {
+  it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
+    const U = await newUser();
+    const acc = await api.account(U, "Gone", "bank", "MAD", 100);
+    await api.expense(U, acc, 10);
+    await pool.query("delete from auth.users where id=$1", [U]);
+    expect((await pool.query("select count(*)::int n from transactions where user_id=$1", [U])).rows[0].n).toBe(0);
+  });
+  it("final reconciliation: every account in the database matches its ledger", async () => {
+    const bad = await pool.query(`select a.id from accounts a left join transactions t on t.account_id=a.id
+      group by a.id having a.current_balance <> a.opening_balance + coalesce(sum(case when t.direction='credit' then t.amount else -t.amount end),0)`);
+    expect(bad.rowCount).toBe(0);
+  });
+});
