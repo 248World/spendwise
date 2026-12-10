@@ -1,0 +1,22 @@
+/** Maps messages raised by our SQL functions to text that is safe and friendly to show. */
+const MESSAGES: Record<string, string> = {
+  insufficient_funds: "Not enough money in that account.",
+  account_not_found: "That account was not found.",
+  account_archived: "That account is archived.",
+  invalid_category: "Choose a valid category for this type of entry.",
+  invalid_amount: "Enter an amount greater than zero.",
+  currency_mismatch: "Those accounts use different currencies.",
+  idempotency_key_reused: "This entry was already submitted with different details. Reload the page and try again.",
+  same_account: "Choose two different accounts.",
+  balance_negative: "That account is overdrawn, so overdraft cannot be turned off yet.",
+};
+
+export function friendlyDbError(
+  error: { message?: string; code?: string } | null | undefined,
+  fallback = "Something went wrong. Please try again."
+): string {
+  if (!error) return fallback;
+  if (error.code === "23505") return "You already have an account with that name.";
+  const msg = (error.message ?? "").trim();
+  return MESSAGES[msg] ?? fallback;
+}

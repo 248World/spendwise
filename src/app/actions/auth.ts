@@ -30,8 +30,7 @@ export async function signUp(input: unknown): Promise<ActionResult> {
       emailRedirectTo: `${origin}/auth/callback?next=/onboarding`,
     },
   });
-   if (error) {
-    console.error("signUp failed:", error.status, error.code, error.message);
+  if (error) {
     return { ok: false, error: "We could not create your account. Try again, or sign in if you already have one." };
   }
   if (data.session) redirect("/onboarding"); // email confirmation disabled (local dev)

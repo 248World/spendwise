@@ -1,0 +1,46 @@
+import { z } from "zod";
+
+export const PAYMENT_METHODS = ["cash", "card", "bank_transfer", "mobile", "other"] as const;
+
+const amount = z
+  .string()
+  .trim()
+  .regex(/^\d+([.,]\d{1,3})?$/, "Enter an amount like 25 or 25.50");
+
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "Pick a valid date");
+
+const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).optional();
+
+/** Fields the person fills in. Also used for client-side validation. */
+export const txFieldsSchema = z.object({
+  accountId: z.string().uuid("Choose an account"),
+  amount,
+  categoryId: z.union([z.string().uuid(), z.literal("")]).optional(),
+  counterparty: optionalText(120),
+  description: optionalText(200),
+  notes: optionalText(2000),
+  date: isoDate,
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+});
+
+/** Server-side schema: same fields plus the duplicate-protection key. */
+export const txServerSchema = txFieldsSchema.extend({
+  idempotencyKey: z.string().min(8).max(100),
+});
+
+export type TxFields = z.infer<typeof txFieldsSchema>;
+
+export const accountSchema = z.object({
+  name: z.string().trim().min(1, "Name the account").max(80),
+  type: z.enum(["cash", "bank", "savings", "other"]),
+  currency: z.string().regex(/^[A-Z]{3}$/, "Choose a currency"),
+  openingBalance: amount,
+  allowOverdraft: z.boolean(),
+});
+export type AccountFields = z.infer<typeof accountSchema>;
