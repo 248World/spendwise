@@ -8,6 +8,10 @@ const MESSAGES: Record<string, string> = {
   currency_mismatch: "Those accounts use different currencies.",
   idempotency_key_reused: "This entry was already submitted with different details. Reload the page and try again.",
   same_account: "Choose two different accounts.",
+  goal_not_found: "That savings goal was not found.",
+  goal_inactive: "That savings goal is no longer active.",
+  goal_requires_savings_account: "Goal contributions must go into a savings account.",
+  goal_account_mismatch: "That goal is linked to a different savings account.",
   balance_negative: "That account is overdrawn, so overdraft cannot be turned off yet.",
 };
 

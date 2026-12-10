@@ -11,6 +11,8 @@ const ICONS: Record<string, string> = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   wallet: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2",
   plus: "M12 5v14M5 12h14",
+  swap: "M7 16V4M3 8l4-4 4 4M17 8v12M13 16l4 4 4-4",
+  target: "M22 12a10 10 0 11-20 0 10 10 0 0120 0zM16 12a4 4 0 11-8 0 4 4 0 018 0z",
   chevrons: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
 };
 
@@ -25,6 +27,8 @@ function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof ICONS; class
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: "home", exact: false },
   { href: "/transactions", label: "Transactions", icon: "list", exact: true },
+  { href: "/transfers/new", label: "Move money", icon: "swap", exact: false },
+  { href: "/savings", label: "Savings", icon: "target", exact: false },
   { href: "/accounts", label: "Accounts", icon: "wallet", exact: false },
 ] as const;
 
@@ -74,7 +78,7 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 items-end border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-end border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
         <Link href="/dashboard" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/dashboard", false) ? "text-emerald-700" : "text-slate-500"}`}>
           <Icon name="home" />Home
         </Link>
@@ -84,6 +88,9 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
         <Link href="/transactions/new" className="flex flex-col items-center gap-0.5 pb-2 text-xs text-emerald-700" aria-label="Add transaction">
           <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg"><Icon name="plus" className="h-6 w-6" /></span>
           Add
+        </Link>
+        <Link href="/savings" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/savings", false) ? "text-emerald-700" : "text-slate-500"}`}>
+          <Icon name="target" />Savings
         </Link>
         <Link href="/accounts" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/accounts", false) ? "text-emerald-700" : "text-slate-500"}`}>
           <Icon name="wallet" />Accounts

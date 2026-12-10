@@ -6,6 +6,10 @@ describe("friendlyDbError", () => {
     expect(friendlyDbError({ message: "insufficient_funds" })).toMatch(/not enough/i);
     expect(friendlyDbError({ message: "account_not_found" })).toMatch(/not found/i);
   });
+  it("maps savings goal errors", () => {
+    expect(friendlyDbError({ message: "goal_requires_savings_account" })).toMatch(/savings account/i);
+    expect(friendlyDbError({ message: "currency_mismatch" })).toMatch(/currencies/i);
+  });
   it("maps duplicate names", () => {
     expect(friendlyDbError({ code: "23505", message: "duplicate key value" })).toMatch(/already have/i);
   });

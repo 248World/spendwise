@@ -335,6 +335,9 @@ describe("RLS isolation: User A vs User B", () => {
     await expect(asUser(A, (c) => c.query("delete from audit_logs"))).rejects.toThrow(/permission denied/);
     await expect(asUser(A, (c) => c.query("insert into audit_logs (user_id,action,entity_type) values ($1,'fake','x')", [A]))).rejects.toThrow(/permission denied/);
   });
+  it("B cannot link a goal to A's account", async () => {
+    await expect(asUser(B, (c) => c.query("insert into savings_goals (user_id,name,target_amount,currency,account_id) values ($1,'x',100,'MAD',$2)", [B, accA]))).rejects.toThrow(/foreign key|violates/i);
+  });
   it("A cannot create rows owned by B", async () => {
     await expect(asUser(A, (c) => c.query("insert into savings_goals (user_id,name,target_amount,currency) values ($1,'steal',1,'MAD')", [B]))).rejects.toThrow(/row-level security/);
     await expect(asUser(A, (c) => c.query("update profiles set display_name='x' where id=$1", [B]).then((r) => { if (r.rowCount) throw new Error("modified"); }))).resolves.toBeUndefined();

@@ -2,12 +2,12 @@ import { z } from "zod";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank_transfer", "mobile", "other"] as const;
 
-const amount = z
+export const amount = z
   .string()
   .trim()
   .regex(/^\d+([.,]\d{1,3})?$/, "Enter an amount like 25 or 25.50");
 
-const isoDate = z
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")
   .refine((s) => {
@@ -15,7 +15,7 @@ const isoDate = z
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
   }, "Pick a valid date");
 
-const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).optional();
+export const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).optional();
 
 /** Fields the person fills in. Also used for client-side validation. */
 export const txFieldsSchema = z.object({
