@@ -404,6 +404,72 @@ describe("budget_progress function", () => {
   });
 });
 
+
+describe("dashboard aggregates", () => {
+  const rpc = (u: string, sql: string, params: unknown[] = []) => asUser(u, async (c) => (await c.query(sql, params)).rows);
+  const inMonth = "date_trunc('month', current_date)::date";
+  const spend = (u: string, acc: string, amt: number, cat: string | null, dateSql: string) =>
+    asUser(u, (c) => c.query(`select public.record_expense(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_date=>${dateSql})`, [acc, amt, cat]));
+  const earn = (u: string, acc: string, amt: number, dateSql: string) =>
+    asUser(u, (c) => c.query(`select public.record_income(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_date=>${dateSql})`, [acc, amt]));
+
+  it("sums income and expenses exactly, excluding transfers, reversals, other currencies and dates", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 0);
+    const usd = await api.account(U, "USD", "bank", "USD", 100_000);
+    const sav = await api.account(U, "Save", "savings", "MAD", 0);
+    const groceries = await api.category("expense", "Groceries");
+    await earn(U, mad, 100_000, `${inMonth}`);
+    await earn(U, mad, 25_000, `${inMonth} + 1`);
+    await spend(U, mad, 7_000, groceries, `${inMonth} + 2`);
+    await spend(U, mad, 1_050, null, `${inMonth} + 3`);
+    const gone = await api.expense(U, mad, 9_999, { cat: groceries });
+    await api.reverse(U, gone);                                  // reversed expense: excluded
+    await api.transfer(U, mad, sav, 20_000);                      // transfer: excluded
+    await spend(U, usd, 500, groceries, `${inMonth} + 2`);        // other currency: excluded
+    await spend(U, mad, 3_333, groceries, `${inMonth} - 1`);      // last month: excluded
+    const [s] = await rpc(U, `select * from public.cashflow_summary(${inMonth}, (${inMonth} + interval '1 month - 1 day')::date, 'MAD')`);
+    expect(Number(s.income)).toBe(125_000);
+    expect(Number(s.expense)).toBe(8_050);
+    const cats = await rpc(U, `select * from public.spending_by_category(${inMonth}, (${inMonth} + interval '1 month - 1 day')::date, 'MAD')`);
+    expect(cats.map((r) => [r.category_name, Number(r.total)])).toEqual([["Groceries", 7_000], ["Uncategorized", 1_050]]);
+  });
+  it("the series fills empty days and its totals equal the summary", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 50_000);
+    await earn(U, mad, 1_000, `${inMonth} + 4`);
+    await spend(U, mad, 400, null, `${inMonth} + 4`);
+    await spend(U, mad, 250, null, `${inMonth} + 9`);
+    const from = inMonth, to = `(${inMonth} + 14)`;
+    const rows = await rpc(U, `select * from public.cashflow_series(${from}, ${to}, 'MAD', 'day')`);
+    expect(rows).toHaveLength(15);
+    expect(rows.reduce((a, r) => a + Number(r.income), 0)).toBe(1_000);
+    expect(rows.reduce((a, r) => a + Number(r.expense), 0)).toBe(650);
+    const [s] = await rpc(U, `select * from public.cashflow_summary(${from}, ${to}, 'MAD')`);
+    expect(Number(s.income)).toBe(1_000);
+    expect(Number(s.expense)).toBe(650);
+    const months = await rpc(U, `select * from public.cashflow_series(${from}, ${to}, 'MAD', 'month')`);
+    expect(months.length).toBeGreaterThanOrEqual(1);
+    expect(months.reduce((a, r) => a + Number(r.expense), 0)).toBe(650);
+  });
+  it("rejects bad buckets and silly ranges", async () => {
+    const U = await newUser();
+    await expect(rpc(U, "select * from public.cashflow_series(current_date, current_date, 'MAD', 'year')")).rejects.toThrow(/invalid_bucket/);
+    await expect(rpc(U, "select * from public.cashflow_series(current_date, current_date - 1, 'MAD', 'day')")).rejects.toThrow(/invalid_range/);
+    await expect(rpc(U, "select * from public.cashflow_series('2000-01-01', current_date, 'MAD', 'day')")).rejects.toThrow(/range_too_large/);
+  });
+  it("never leaks between users and is closed to anonymous callers", async () => {
+    const U = await newUser();
+    const V = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 10_000);
+    await spend(U, mad, 500, null, "current_date");
+    const [s] = await rpc(V, "select * from public.cashflow_summary(current_date - 30, current_date, 'MAD')");
+    expect(Number(s.expense)).toBe(0);
+    expect(await rpc(V, "select * from public.spending_by_category(current_date - 30, current_date, 'MAD')")).toHaveLength(0);
+    await expect(asAnon((c) => c.query("select * from public.cashflow_summary(current_date, current_date, 'MAD')"))).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("lifecycle", () => {
   it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
     const U = await newUser();
