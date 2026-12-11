@@ -17,10 +17,12 @@ const MESSAGES: Record<string, string> = {
 
 export function friendlyDbError(
   error: { message?: string; code?: string } | null | undefined,
-  fallback = "Something went wrong. Please try again."
+  fallback = "Something went wrong. Please try again.",
+  duplicate = "You already have an account with that name."
 ): string {
   if (!error) return fallback;
-  if (error.code === "23505") return "You already have an account with that name.";
+  if (error.code === "23505") return duplicate;
+  if (error.code === "42501") return "You do not have permission to do that.";
   const msg = (error.message ?? "").trim();
   return MESSAGES[msg] ?? fallback;
 }

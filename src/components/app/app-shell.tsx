@@ -11,6 +11,7 @@ const ICONS: Record<string, string> = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   wallet: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2",
   plus: "M12 5v14M5 12h14",
+  pie: "M21 12A9 9 0 1112 3v9zM15 3.5A9 9 0 0120.5 9H15z",
   swap: "M7 16V4M3 8l4-4 4 4M17 8v12M13 16l4 4 4-4",
   target: "M22 12a10 10 0 11-20 0 10 10 0 0120 0zM16 12a4 4 0 11-8 0 4 4 0 018 0z",
   chevrons: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
@@ -28,6 +29,7 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: "home", exact: false },
   { href: "/transactions", label: "Transactions", icon: "list", exact: true },
   { href: "/transfers/new", label: "Move money", icon: "swap", exact: false },
+  { href: "/budgets", label: "Budgets", icon: "pie", exact: false },
   { href: "/savings", label: "Savings", icon: "target", exact: false },
   { href: "/accounts", label: "Accounts", icon: "wallet", exact: false },
 ] as const;
@@ -44,6 +46,7 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
           Spend<span className="text-emerald-600">Wise</span>
         </Link>
         <div className="flex items-center gap-3">
+          <Link href="/accounts" className="text-sm font-medium text-slate-600 hover:text-slate-900 md:hidden">Accounts</Link>
           <span className="hidden max-w-40 truncate text-sm text-slate-600 sm:inline">{name}</span>
           <form action={signOut}>
             <Button type="submit" variant="outline" size="sm">Sign out</Button>
@@ -89,11 +92,11 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
           <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg"><Icon name="plus" className="h-6 w-6" /></span>
           Add
         </Link>
+        <Link href="/budgets" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/budgets", false) ? "text-emerald-700" : "text-slate-500"}`}>
+          <Icon name="pie" />Budgets
+        </Link>
         <Link href="/savings" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/savings", false) ? "text-emerald-700" : "text-slate-500"}`}>
           <Icon name="target" />Savings
-        </Link>
-        <Link href="/accounts" className={`flex flex-col items-center gap-0.5 py-2 text-xs ${active("/accounts", false) ? "text-emerald-700" : "text-slate-500"}`}>
-          <Icon name="wallet" />Accounts
         </Link>
       </nav>
     </div>

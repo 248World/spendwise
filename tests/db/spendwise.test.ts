@@ -352,6 +352,58 @@ describe("RLS isolation: User A vs User B", () => {
   });
 });
 
+
+describe("budget_progress function", () => {
+  const monthStartSql = "date_trunc('month', current_date)::date";
+  const progressFor = (u: string, month = "current_date") =>
+    asUser(u, async (c) => (await c.query(`select * from public.budget_progress(${month})`)).rows);
+
+  it("counts only posted expenses of the budget's own currency, in the month", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 100_000);
+    const usd = await api.account(U, "Dollars", "bank", "USD", 100_000);
+    const sav = await api.account(U, "Save", "savings", "MAD", 0);
+    const groceries = await api.category("expense", "Groceries");
+    await asUser(U, (c) => c.query(`insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,${monthStartSql},'MAD',20000)`, [U, groceries]));
+
+    await api.expense(U, mad, 7_000, { cat: groceries });                    // counts
+    const gone = await api.expense(U, mad, 3_000, { cat: groceries });       // reversed -> excluded
+    await api.reverse(U, gone);
+    await api.expense(U, usd, 900, { cat: groceries });                      // other currency -> excluded
+    await api.transfer(U, mad, sav, 4_000);                                  // transfer -> excluded
+    await api.income(U, mad, 50_000);                                        // income -> excluded
+    await asUser(U, (c) => c.query(
+      "select public.record_expense(p_account_id=>$1::uuid, p_amount=>5000::bigint, p_category_id=>$2::uuid, p_date=>(date_trunc('month', current_date) - interval '1 day')::date)", [mad, groceries])); // last month -> excluded
+
+    const rows = await progressFor(U);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].category_name).toBe("Groceries");
+    expect(Number(rows[0].limit_amount)).toBe(20_000);
+    expect(Number(rows[0].spent_amount)).toBe(7_000);
+  });
+  it("shows zero spent for a budget with no spending", async () => {
+    const U = await newUser();
+    const cat = await api.category("expense", "Travel");
+    await asUser(U, (c) => c.query(`insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,${monthStartSql},'MAD',1000)`, [U, cat]));
+    const rows = await progressFor(U);
+    expect(Number(rows[0].spent_amount)).toBe(0);
+  });
+  it("returns nothing for other months", async () => {
+    const U = await newUser();
+    const cat = await api.category("expense", "Health");
+    await asUser(U, (c) => c.query(`insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,${monthStartSql},'MAD',1000)`, [U, cat]));
+    expect(await progressFor(U, "(current_date + interval '2 months')::date")).toHaveLength(0);
+  });
+  it("is isolated per user and closed to anonymous callers", async () => {
+    const U = await newUser();
+    const V = await newUser();
+    const cat = await api.category("expense", "Utilities");
+    await asUser(U, (c) => c.query(`insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,${monthStartSql},'MAD',1000)`, [U, cat]));
+    expect(await progressFor(V)).toHaveLength(0);
+    await expect(asAnon((c) => c.query("select * from public.budget_progress(current_date)"))).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("lifecycle", () => {
   it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
     const U = await newUser();

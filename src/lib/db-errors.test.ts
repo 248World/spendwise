@@ -17,6 +17,10 @@ describe("friendlyDbError", () => {
     const out = friendlyDbError({ message: 'relation "x" does not exist at character 12' });
     expect(out).not.toMatch(/relation/);
   });
+  it("allows a custom duplicate message and maps permission errors", () => {
+    expect(friendlyDbError({ code: "23505" }, undefined, "Budget exists.")).toBe("Budget exists.");
+    expect(friendlyDbError({ code: "42501" })).toMatch(/permission/i);
+  });
   it("handles missing errors", () => {
     expect(friendlyDbError(null)).toBeTruthy();
   });
