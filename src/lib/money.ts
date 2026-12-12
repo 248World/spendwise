@@ -46,3 +46,16 @@ export function addMinor(a: number, b: number): number {
   if (!Number.isSafeInteger(r)) throw new Error("Overflow");
   return r;
 }
+
+/** Pieces of a formatted amount, for typographic display. Integer maths only. */
+export function splitMoney(minor: number, currency: string, locale = "en-US") {
+  const exp = currencyExponent(currency);
+  const abs = Math.abs(minor);
+  const base = 10 ** exp;
+  return {
+    negative: minor < 0,
+    whole: new Intl.NumberFormat(locale).format(Math.floor(abs / base)),
+    fraction: exp === 0 ? "" : String(abs % base).padStart(exp, "0"),
+    currency: currency.toUpperCase(),
+  };
+}

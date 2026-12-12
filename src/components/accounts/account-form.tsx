@@ -5,13 +5,12 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
 import { createAccount } from "@/app/actions/accounts";
 import { CURRENCIES, ACCOUNT_TYPES } from "@/lib/validators/auth";
 import { accountSchema, type AccountFields } from "@/lib/validators/transactions";
 
-const control = "h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-600";
 
 export function AccountForm({ defaultCurrency }: { defaultCurrency: string }) {
   const router = useRouter();
@@ -50,24 +49,24 @@ export function AccountForm({ defaultCurrency }: { defaultCurrency: string }) {
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field id="type" label="Type" error={errors.type?.message}>
-          <select id="type" className={control} {...register("type")}>
+          <Select id="type" {...register("type")}>
             {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field id="currency" label="Currency" error={errors.currency?.message}>
-          <select id="currency" className={control} {...register("currency")}>
+          <Select id="currency" {...register("currency")}>
             {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field id="openingBalance" label="Opening balance" error={errors.openingBalance?.message}>
         <Input id="openingBalance" inputMode="decimal" {...register("openingBalance")} />
       </Field>
-      <label className="flex items-center gap-2 text-sm text-slate-700">
-        <input type="checkbox" className="h-4 w-4 accent-emerald-600" {...register("allowOverdraft")} />
+      <label className="flex items-center gap-2 text-sm text-ink-soft">
+        <input type="checkbox" className="h-4 w-4 accent-ink" {...register("allowOverdraft")} />
         Allow this account to go below zero
       </label>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Creating…" : "Add account"}
       </Button>
     </form>

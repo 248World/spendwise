@@ -73,3 +73,24 @@ export function daysBetween(a: string, b: string): number {
 export function endOfMonth(month: string): string {
   return addDays(monthStart(shiftMonth(month, 1)), -1);
 }
+
+const fmtUtc = (iso: string, o: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { ...o, timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+
+/** "1 Dec to 11 Dec 2026", adding the year to both ends only when they differ. */
+export function rangeText(from: string, to: string): string {
+  if (from === to) return fmtUtc(to, { day: "numeric", month: "short", year: "numeric" });
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const a = fmtUtc(from, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return `${a} to ${fmtUtc(to, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
+/** Statement-style heading for a day: Today, Yesterday, or "Wed 9 Dec". */
+export function dayHeading(iso: string, today: string): string {
+  if (iso === today) return "Today";
+  if (iso === addDays(today, -1)) return "Yesterday";
+  const sameYear = iso.slice(0, 4) === today.slice(0, 4);
+  const weekday = fmtUtc(iso, { weekday: "short" });
+  const rest = fmtUtc(iso, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return `${weekday} ${rest}`; // built from parts so the comma Intl adds before a year never appears
+}

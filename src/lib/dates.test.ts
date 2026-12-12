@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addDays, currentMonth, daysBetween, endOfMonth, isValidIsoDate, isValidMonth, monthLabel, monthStart, shiftMonth, todayIn } from "./dates";
+import { addDays, currentMonth, daysBetween, endOfMonth, isValidIsoDate, isValidMonth, monthLabel, monthStart, shiftMonth, todayIn, rangeText, dayHeading } from "./dates";
 
 describe("dates", () => {
   it("validates months", () => {
@@ -47,5 +47,14 @@ describe("dates", () => {
   it("reads today in a timezone", () => {
     expect(todayIn("Asia/Tokyo", new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01");
     expect(todayIn("America/Los_Angeles", new Date("2026-12-31T23:30:00Z"))).toBe("2026-12-31");
+  });
+  it("writes ranges and day headings for people", () => {
+    expect(rangeText("2026-12-01", "2026-12-11")).toBe("1 Dec to 11 Dec 2026");
+    expect(rangeText("2025-12-30", "2026-01-11")).toBe("30 Dec 2025 to 11 Jan 2026");
+    expect(rangeText("2026-12-11", "2026-12-11")).toBe("11 Dec 2026");
+    expect(dayHeading("2026-12-11", "2026-12-11")).toBe("Today");
+    expect(dayHeading("2026-12-10", "2026-12-11")).toBe("Yesterday");
+    expect(dayHeading("2026-12-09", "2026-12-11")).toBe("Wed 9 Dec");
+    expect(dayHeading("2025-12-09", "2026-12-11")).toBe("Tue 9 Dec 2025");
   });
 });

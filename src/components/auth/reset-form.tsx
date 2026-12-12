@@ -31,7 +31,7 @@ export function ResetForm() {
       <Field id="confirmPassword" label="Confirm new password" error={errors.confirmPassword?.message}>
         <Input id="confirmPassword" type="password" autoComplete="new-password" {...register("confirmPassword")} />
       </Field>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Saving…" : "Update password"}
       </Button>
     </form>

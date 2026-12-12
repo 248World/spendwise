@@ -1,29 +1,43 @@
 @import "tailwindcss";
 
-@theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+@theme {
+  --color-ink: #14213d;
+  --color-ink-soft: #2c3a5a;
+  --color-mute: #5d6985;
+  --color-faint: #8b95ab;
+  --color-paper: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-line: #e4e7ee;
+  --color-line-strong: #cfd5e0;
+  --color-gain: #0e7a58;
+  --color-gain-tint: #e7f4ee;
+  --color-loss: #c4372f;
+  --color-loss-tint: #fbeceb;
+  --color-warn: #a35f08;
+  --color-warn-tint: #fbf1de;
+
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader Variable", ui-serif, Georgia, "Times New Roman", serif;
 }
 
-html {
-  -webkit-text-size-adjust: 100%;
-}
-
-body {
-  font-family: var(--font-sans);
-  background: #f8fafc;
-  color: #0f172a;
-}
-
-/* Inputs at 16px+ stop iOS Safari zooming the page when a field is focused. */
-input,
-select,
-textarea {
-  font-size: 16px;
-}
-@media (min-width: 640px) {
-  input,
-  select,
-  textarea {
-    font-size: 14px;
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
+  ::selection { background: #d9e3f5; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  /* 16px inputs stop iOS Safari zooming the page on focus. */
+  input, select, textarea { font-size: 16px; }
+  @media (min-width: 640px) { input, select, textarea { font-size: 14px; } }
+  input[type="date"] { min-height: 2.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

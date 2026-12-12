@@ -4,13 +4,11 @@ import { useEffect, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { completeOnboarding } from "@/app/actions/onboarding";
 import { ACCOUNT_TYPES, CURRENCIES, onboardingSchema, type OnboardingInput } from "@/lib/validators/auth";
 import { Field, FormError } from "./field";
 
-const selectClass =
-  "h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-600";
 
 export function OnboardingForm({ defaultName }: { defaultName: string }) {
   const [pending, start] = useTransition();
@@ -47,26 +45,26 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
         <Input id="displayName" autoComplete="name" {...register("displayName")} />
       </Field>
       <Field id="currency" label="Default currency" error={errors.currency?.message}>
-        <select id="currency" className={selectClass} {...register("currency")}>
+        <Select id="currency" {...register("currency")}>
           {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
+        </Select>
       </Field>
       <input type="hidden" {...register("timezone")} />
-      <div className="rounded-lg border border-slate-200 p-4 space-y-4">
-        <p className="text-sm font-medium text-slate-900">Your first account</p>
+      <fieldset className="space-y-4 rounded-xl border border-line p-5">
+        <legend className="px-1 text-sm font-medium text-ink">Your first account</legend>
         <Field id="accountName" label="Account name" error={errors.accountName?.message}>
           <Input id="accountName" {...register("accountName")} />
         </Field>
         <Field id="accountType" label="Type" error={errors.accountType?.message}>
-          <select id="accountType" className={selectClass} {...register("accountType")}>
+          <Select id="accountType" {...register("accountType")}>
             {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field id="openingBalance" label="Current balance" error={errors.openingBalance?.message}>
           <Input id="openingBalance" inputMode="decimal" {...register("openingBalance")} />
         </Field>
-      </div>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      </fieldset>
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Setting up…" : "Finish setup"}
       </Button>
     </form>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toMinorUnits, formatMoney, addMinor } from "./money";
+import { toMinorUnits, formatMoney, addMinor, splitMoney } from "./money";
 
 describe("money", () => {
   it("parses decimals without float errors", () => {
@@ -23,5 +23,10 @@ describe("money", () => {
   });
   it("rejects unknown currency", () => {
     expect(() => toMinorUnits("1", "XXX")).toThrow();
+  });
+  it("splits amounts for display", () => {
+    expect(splitMoney(123456, "MAD")).toEqual({ negative: false, whole: "1,234", fraction: "56", currency: "MAD" });
+    expect(splitMoney(-5, "USD")).toEqual({ negative: true, whole: "0", fraction: "05", currency: "USD" });
+    expect(splitMoney(1500, "JPY")).toEqual({ negative: false, whole: "1,500", fraction: "", currency: "JPY" });
   });
 });

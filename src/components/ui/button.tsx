@@ -1,13 +1,14 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "default" | "outline" | "ghost";
+type Variant = "default" | "outline" | "ghost" | "danger";
 type Size = "default" | "sm" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
-  default: "bg-slate-900 text-white hover:bg-slate-800",
-  outline: "border border-slate-300 bg-white text-slate-900 hover:bg-slate-100",
-  ghost: "text-slate-700 hover:bg-slate-100",
+  default: "bg-ink text-white hover:bg-ink-soft",
+  outline: "border border-line-strong bg-surface text-ink hover:bg-paper",
+  ghost: "text-ink-soft hover:bg-paper",
+  danger: "text-loss hover:bg-loss-tint",
 };
 const SIZES: Record<Size, string> = {
   default: "h-10 px-4 text-sm",
@@ -29,8 +30,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2",
+        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors",
         "disabled:pointer-events-none disabled:opacity-50",
         VARIANTS[variant],
         SIZES[size],

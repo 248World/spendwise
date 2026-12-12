@@ -34,16 +34,16 @@ export function BudgetActions({ budgetId, name, currentLimit }: { budgetId: stri
       {editing ? (
         <div className="flex items-center gap-2">
           <Input aria-label={`New limit for ${name}`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} className="h-9 max-w-32" />
-          <Button size="sm" disabled={pending} onClick={save} className="bg-emerald-600 hover:bg-emerald-700">Save</Button>
+          <Button size="sm" disabled={pending} onClick={save}>Save</Button>
           <Button size="sm" variant="ghost" disabled={pending} onClick={() => { setEditing(false); setValue(currentLimit); setError(undefined); }}>Cancel</Button>
         </div>
       ) : (
         <div className="flex items-center gap-1">
           <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Edit limit</Button>
-          <Button size="sm" variant="ghost" disabled={pending} onClick={remove} className="text-red-600 hover:bg-red-50">Remove</Button>
+          <Button size="sm" variant="ghost" disabled={pending} onClick={remove} className="text-loss hover:bg-loss-tint">Remove</Button>
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-loss">{error}</p>}
     </div>
   );
 }

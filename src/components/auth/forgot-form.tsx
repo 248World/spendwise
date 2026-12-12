@@ -32,7 +32,7 @@ export function ForgotForm() {
       <Field id="email" label="Email" error={errors.email?.message}>
         <Input id="email" type="email" autoComplete="email" inputMode="email" {...register("email")} />
       </Field>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Sending…" : "Send reset link"}
       </Button>
     </form>

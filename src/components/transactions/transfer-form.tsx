@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
 import { recordTransfer } from "@/app/actions/transfers";
 import { formatMoney } from "@/lib/money";
@@ -16,8 +16,6 @@ import { transferFieldsSchema, type TransferFields } from "@/lib/validators/savi
 export interface TransferAccount { id: string; name: string; type: string; currency: string; current_balance: number }
 export interface TransferGoal { id: string; name: string; currency: string; account_id: string | null }
 
-const fieldClass =
-  "w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-600";
 
 function localToday() {
   const d = new Date();
@@ -80,7 +78,7 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
 
   if (accounts.length < 2) {
     return (
-      <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      <p className="rounded-md bg-warn-tint px-3 py-2 text-sm text-warn">
         You need at least two accounts to move money. <Link href="/accounts" className="font-medium underline">Add one</Link>.
       </p>
     );
@@ -92,33 +90,33 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
       <FormNotice message={notice} />
 
       <Field id="amount" label={`Amount${from ? ` (${from.currency})` : ""}`} error={errors.amount?.message}>
-        <Input id="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" className="h-14 text-2xl font-semibold" {...register("amount")} />
+        <Input id="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" className="h-16 font-serif text-3xl font-medium tabular-nums" {...register("amount")} />
       </Field>
 
       <Field id="fromAccountId" label="From" error={errors.fromAccountId?.message}>
-        <select id="fromAccountId" className={`${fieldClass} h-11`} {...register("fromAccountId")}>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} · {formatMoney(Number(a.current_balance), a.currency)}</option>)}
-        </select>
+        <Select id="fromAccountId" {...register("fromAccountId")}>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}, {formatMoney(Number(a.current_balance), a.currency)}</option>)}
+        </Select>
       </Field>
 
       <Field id="toAccountId" label="To" error={errors.toAccountId?.message}>
-        <select id="toAccountId" className={`${fieldClass} h-11`} {...register("toAccountId")}>
-          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.type === "savings" ? " (savings)" : ""} · {formatMoney(Number(a.current_balance), a.currency)}</option>)}
-        </select>
+        <Select id="toAccountId" {...register("toAccountId")}>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.type === "savings" ? " (savings)" : ""}, {formatMoney(Number(a.current_balance), a.currency)}</option>)}
+        </Select>
       </Field>
 
       {from && to && from.currency !== to.currency && (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p className="rounded-md bg-warn-tint px-3 py-2 text-sm text-warn">
           These accounts use different currencies ({from.currency} and {to.currency}). Transfers between currencies are not supported yet.
         </p>
       )}
 
       {goalChoices.length > 0 && (
         <Field id="goalId" label="Count toward a savings goal" error={errors.goalId?.message}>
-          <select id="goalId" className={`${fieldClass} h-11`} {...register("goalId")}>
+          <Select id="goalId" {...register("goalId")}>
             <option value="">No goal</option>
             {goalChoices.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
+          </Select>
         </Field>
       )}
 
@@ -129,13 +127,13 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
         <Input id="description" autoComplete="off" placeholder="Transfer" {...register("description")} />
       </Field>
       <Field id="notes" label="Notes" error={errors.notes?.message}>
-        <textarea id="notes" rows={2} className={`${fieldClass} py-2`} {...register("notes")} />
+        <Textarea id="notes" rows={2} {...register("notes")} />
       </Field>
 
-      <Button type="submit" disabled={pending} className="h-12 w-full bg-emerald-600 text-base hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="h-12 w-full text-base">
         {pending ? "Moving…" : "Move money"}
       </Button>
-      <p className="text-center text-xs text-slate-500">Transfers never count as income or expenses.</p>
+      <p className="text-center text-xs text-mute">Transfers never count as income or expenses.</p>
     </form>
   );
 }

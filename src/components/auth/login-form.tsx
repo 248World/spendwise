@@ -33,9 +33,9 @@ export function LoginForm() {
         <Input id="password" type="password" autoComplete="current-password" {...register("password")} />
       </Field>
       <div className="text-right text-sm">
-        <Link href="/forgot-password" className="text-emerald-700 hover:underline">Forgot password?</Link>
+        <Link href="/forgot-password" className="text-ink underline underline-offset-4 hover:no-underline">Forgot password?</Link>
       </div>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Signing in…" : "Sign in"}
       </Button>
     </form>

@@ -5,13 +5,12 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
 import { createGoal } from "@/app/actions/goals";
 import { CURRENCIES } from "@/lib/validators/auth";
 import { goalSchema, type GoalFields } from "@/lib/validators/savings";
 
-const fieldClass = "h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-600";
 
 export function GoalForm({ defaultCurrency, savingsAccounts }: { defaultCurrency: string; savingsAccounts: { id: string; name: string; currency: string }[] }) {
   const router = useRouter();
@@ -53,21 +52,21 @@ export function GoalForm({ defaultCurrency, savingsAccounts }: { defaultCurrency
           <Input id="targetAmount" inputMode="decimal" {...register("targetAmount")} />
         </Field>
         <Field id="currency" label="Currency" error={errors.currency?.message}>
-          <select id="currency" className={fieldClass} {...register("currency")}>
+          <Select id="currency" {...register("currency")}>
             {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field id="deadline" label="Deadline (optional)" error={errors.deadline?.message}>
         <Input id="deadline" type="date" {...register("deadline")} />
       </Field>
       <Field id="accountId" label="Savings account (optional)" error={errors.accountId?.message}>
-        <select id="accountId" className={fieldClass} {...register("accountId")}>
+        <Select id="accountId" {...register("accountId")}>
           <option value="">Any savings account</option>
-          {savingsAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
-        </select>
+          {savingsAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
+        </Select>
       </Field>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Creating…" : "Create goal"}
       </Button>
     </form>

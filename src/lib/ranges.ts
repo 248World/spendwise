@@ -63,3 +63,12 @@ export function bucketLabel(iso: string, bucket: Bucket): string {
   if (bucket === "week") return `${fmt({ day: "numeric", month: "short" })}`;
   return fmt({ day: "numeric", month: "short" });
 }
+
+/** Longer label for tooltips: a day, a week starting on a date, or a month. */
+export function bucketTitle(iso: string, bucket: Bucket): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...o, timeZone: "UTC" }).format(d);
+  if (bucket === "month") return fmt({ month: "long", year: "numeric" });
+  if (bucket === "week") return `Week of ${fmt({ day: "numeric", month: "short" })}`;
+  return fmt({ weekday: "short", day: "numeric", month: "short" });
+}

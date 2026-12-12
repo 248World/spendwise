@@ -41,8 +41,8 @@ export function RegisterForm() {
       <Field id="confirmPassword" label="Confirm password" error={errors.confirmPassword?.message}>
         <Input id="confirmPassword" type="password" autoComplete="new-password" {...register("confirmPassword")} />
       </Field>
-      <p className="text-xs text-slate-500">At least 8 characters, with a letter and a number.</p>
-      <Button type="submit" disabled={pending} className="w-full bg-emerald-600 hover:bg-emerald-700">
+      <p className="text-xs text-mute">At least 8 characters, with a letter and a number.</p>
+      <Button type="submit" disabled={pending} className="w-full">
         {pending ? "Creating account…" : "Create account"}
       </Button>
     </form>

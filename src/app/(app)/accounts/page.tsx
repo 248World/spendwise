@@ -3,7 +3,7 @@ import { formatMoney, addMinor } from "@/lib/money";
 import { AccountForm } from "@/components/accounts/account-form";
 import type { Account } from "@/types/db";
 
-export const metadata = { title: "Accounts · SpendWise" };
+export const metadata = { title: "Accounts" };
 
 export default async function AccountsPage() {
   const supabase = await createClient();
@@ -20,36 +20,36 @@ export default async function AccountsPage() {
     const bucket = a.type === "savings" ? savings : available;
     bucket.set(a.currency, addMinor(bucket.get(a.currency) ?? 0, Number(a.current_balance)));
   }
-  const fmt = (m: Map<string, number>) => (m.size ? [...m].map(([c, v]) => formatMoney(v, c)).join(" · ") : "—");
+  const fmt = (m: Map<string, number>) => (m.size ? [...m].map(([c, v]) => formatMoney(v, c)).join(", ") : "—");
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold text-slate-900">Accounts</h1>
+      <h1 className="font-serif text-3xl font-medium tracking-tight text-ink md:text-4xl">Accounts</h1>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-sm text-slate-500">Available balance</p>
-          <p className="mt-1 text-xl font-semibold text-slate-900">{fmt(available)}</p>
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <p className="text-sm text-mute">Available balance</p>
+          <p className="mt-1 font-serif text-2xl font-medium tracking-tight text-ink">{fmt(available)}</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-sm text-slate-500">Savings</p>
-          <p className="mt-1 text-xl font-semibold text-emerald-700">{fmt(savings)}</p>
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <p className="text-sm text-mute">Savings</p>
+          <p className="mt-1 text-xl font-semibold text-gain">{fmt(savings)}</p>
         </div>
       </div>
-      <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
         {accounts.map((a) => (
           <li key={a.id} className="flex items-center justify-between px-4 py-3">
             <div>
-              <p className="text-sm font-medium text-slate-900">{a.name}</p>
-              <p className="text-xs text-slate-500">{a.type} · {a.currency}{a.allow_overdraft ? " · overdraft allowed" : ""}</p>
+              <p className="text-sm font-medium text-ink">{a.name}</p>
+              <p className="mt-0.5 flex gap-x-3 text-xs text-mute"><span className="capitalize">{a.type}</span><span>{a.currency}</span>{a.allow_overdraft && <span>Overdraft allowed</span>}</p>
             </div>
-            <p className={`text-sm font-semibold tabular-nums ${Number(a.current_balance) < 0 ? "text-red-600" : "text-slate-900"}`}>
+            <p className={`text-sm font-semibold tabular-nums ${Number(a.current_balance) < 0 ? "text-loss" : "text-ink"}`}>
               {formatMoney(Number(a.current_balance), a.currency)}
             </p>
           </li>
         ))}
       </ul>
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-        <h2 className="mb-4 text-base font-semibold text-slate-900">Add an account</h2>
+      <section className="rounded-xl border border-line bg-surface p-4 sm:p-6">
+        <h2 className="mb-4 text-[15px] font-semibold text-ink">Add an account</h2>
         <div className="max-w-sm"><AccountForm defaultCurrency={profile?.default_currency ?? "MAD"} /></div>
       </section>
     </div>

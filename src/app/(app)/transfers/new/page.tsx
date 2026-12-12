@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { TransferForm, type TransferAccount, type TransferGoal } from "@/components/transactions/transfer-form";
 
-export const metadata = { title: "Move money · SpendWise" };
+export const metadata = { title: "Move money" };
 
 export default async function NewTransferPage({ searchParams }: { searchParams: Promise<{ goal?: string }> }) {
   const { goal } = await searchParams;
@@ -13,8 +13,8 @@ export default async function NewTransferPage({ searchParams }: { searchParams: 
 
   return (
     <div className="mx-auto max-w-md space-y-4">
-      <h1 className="text-2xl font-semibold text-slate-900">Move money</h1>
-      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+      <h1 className="font-serif text-3xl font-medium tracking-tight text-ink md:text-4xl">Move money</h1>
+      <div className="rounded-xl border border-line bg-surface p-4 sm:p-6">
         <TransferForm accounts={(accounts ?? []) as TransferAccount[]} goals={(goals ?? []) as TransferGoal[]} defaultGoalId={goal} />
       </div>
     </div>
