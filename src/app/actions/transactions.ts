@@ -5,6 +5,9 @@ import { createClient } from "@/lib/supabase/server";
 import { toMinorUnits } from "@/lib/money";
 import { friendlyDbError } from "@/lib/db-errors";
 import { txServerSchema } from "@/lib/validators/transactions";
+import { checkRateDate } from "@/lib/fx/provider";
+import { ensureRates, fxConfigured } from "@/lib/fx/server";
+import { rateProblem } from "@/lib/fx/messages";
 import type { ActionResult } from "@/types/actions";
 
 async function post(kind: "income" | "expense", input: unknown): Promise<ActionResult> {
@@ -22,11 +25,24 @@ async function post(kind: "income" | "expense", input: unknown): Promise<ActionR
   const { data: account } = await supabase.from("accounts").select("currency").eq("id", v.accountId).maybeSingle();
   if (!account) return { ok: false, error: "That account was not found.", fieldErrors: { accountId: ["Choose an account"] } };
 
+  // The amount is typed in the transaction's currency, which may differ from the account's.
+  const txCurrency = v.currency || account.currency;
+  const foreign = txCurrency !== account.currency;
+
   let minor: number;
+  let accountAmount: number | null = null;
   try {
-    minor = toMinorUnits(v.amount, account.currency);
+    minor = toMinorUnits(v.amount, txCurrency);
+    if (foreign && v.accountAmount) accountAmount = toMinorUnits(v.accountAmount, account.currency);
   } catch {
     return { ok: false, error: "Invalid amount for this currency.", fieldErrors: { amount: ["Invalid amount for this currency"] } };
+  }
+
+  if (foreign) {
+    const range = checkRateDate(v.date, new Date().toISOString().slice(0, 10));
+    if (!range.ok) return { ok: false, error: rateProblem(range.reason)!, fieldErrors: { date: [rateProblem(range.reason)!] } };
+    if (!fxConfigured()) return { ok: false, error: rateProblem("not_configured")! };
+    await ensureRates(v.date); // stores the day's rates if missing; the database then locks one onto this transaction
   }
 
   const common = {
@@ -38,6 +54,8 @@ async function post(kind: "income" | "expense", input: unknown): Promise<ActionR
     p_notes: v.notes || null,
     p_date: v.date,
     p_key: v.idempotencyKey,
+    p_currency: foreign ? txCurrency : null,
+    p_account_amount: accountAmount,
   };
 
   const { error } =

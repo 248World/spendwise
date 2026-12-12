@@ -7,6 +7,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
+import { CurrencyOptions } from "@/components/ui/currency-options";
+import { RateQuote } from "@/components/transactions/rate-quote";
+import { useRateQuote } from "@/hooks/use-rate-quote";
 import { recordExpense, recordIncome } from "@/app/actions/transactions";
 import { formatMoney } from "@/lib/money";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -35,7 +38,7 @@ export function TransactionForm({ accounts, categories }: { accounts: AccountOpt
 
   const { register, handleSubmit, setValue, setError: setFieldError, reset, control, formState: { errors } } = useForm<TxFields>({
     resolver: zodResolver(txFieldsSchema),
-    defaultValues: { accountId: accounts[0]?.id ?? "", amount: "", categoryId: "", counterparty: "", description: "", notes: "", date: "", paymentMethod: "card" },
+    defaultValues: { accountId: accounts[0]?.id ?? "", amount: "", categoryId: "", counterparty: "", description: "", notes: "", date: "", paymentMethod: "card", currency: "", accountAmount: "" },
   });
 
   useEffect(() => {
@@ -44,6 +47,11 @@ export function TransactionForm({ accounts, categories }: { accounts: AccountOpt
 
   const accountId = useWatch({ control, name: "accountId" });
   const selected = accounts.find((a) => a.id === accountId);
+  const amountText = useWatch({ control, name: "amount" }) ?? "";
+  const currency = useWatch({ control, name: "currency" }) ?? "";
+  const dateText = useWatch({ control, name: "date" }) ?? "";
+  const foreign = Boolean(selected && currency && currency !== selected.currency);
+  const quote = useRateQuote(amountText, foreign ? currency : "", foreign && selected ? selected.currency : "", dateText);
   const options = categories.filter((c) => c.kind === mode);
 
   const onSubmit = (values: TxFields) => {
@@ -51,11 +59,11 @@ export function TransactionForm({ accounts, categories }: { accounts: AccountOpt
     setNotice(undefined);
     start(async () => {
       const send = mode === "income" ? recordIncome : recordExpense;
-      const res = await send({ ...values, idempotencyKey: key });
+      const res = await send({ ...values, currency: foreign ? values.currency : "", accountAmount: foreign ? values.accountAmount : "", idempotencyKey: key });
       if (res.ok) {
         setNotice(res.message);
         setKey(newIdempotencyKey()); // next entry gets a fresh key
-        reset({ ...values, amount: "", counterparty: "", description: "", notes: "" });
+        reset({ ...values, amount: "", counterparty: "", description: "", notes: "", accountAmount: "" });
         router.refresh();
       } else {
         setError(res.error);
@@ -85,7 +93,7 @@ export function TransactionForm({ accounts, categories }: { accounts: AccountOpt
       <FormError message={error} />
       <FormNotice message={notice} />
 
-      <Field id="amount" label={`Amount${selected ? ` (${selected.currency})` : ""}`} error={errors.amount?.message}>
+      <Field id="amount" label={`Amount${(foreign ? currency : selected?.currency) ? ` (${foreign ? currency : selected?.currency})` : ""}`} error={errors.amount?.message}>
         <Input id="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" className="h-16 font-serif text-3xl font-medium tabular-nums" {...register("amount")} />
       </Field>
 
@@ -94,6 +102,22 @@ export function TransactionForm({ accounts, categories }: { accounts: AccountOpt
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}, {formatMoney(Number(a.current_balance), a.currency)}</option>)}
         </Select>
       </Field>
+
+      <Field id="currency" label="Currency of this amount" hint="Choose another currency if you paid or were paid in it. The account is charged the converted amount." error={errors.currency?.message}>
+        <Select id="currency" {...register("currency")}>
+          <option value="">Same as the account{selected ? ` (${selected.currency})` : ""}</option>
+          <CurrencyOptions />
+        </Select>
+      </Field>
+
+      {foreign && selected && (
+        <>
+          <RateQuote state={quote} from={currency} to={selected.currency} date={dateText} resultLabel={mode === "income" ? "The account will receive" : "The account will be charged"} />
+          <Field id="accountAmount" label={`Actual amount on your statement in ${selected.currency} (optional)`} hint="Leave empty to use the converted amount. Enter your bank's figure if it differs." error={errors.accountAmount?.message}>
+            <Input id="accountAmount" inputMode="decimal" autoComplete="off" placeholder={quote.status === "ready" ? quote.quote.convertedText : "0.00"} {...register("accountAmount")} />
+          </Field>
+        </>
+      )}
 
       <Field id="categoryId" label="Category" error={errors.categoryId?.message}>
         <Select id="categoryId" {...register("categoryId")}>

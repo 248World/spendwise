@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { CURRENCIES, loginSchema, registerSchema, resetSchema, onboardingSchema } from "./auth";
+import { loginSchema, registerSchema, resetSchema, onboardingSchema } from "./auth";
 import { toMinorUnits } from "../money";
+import { CURRENCIES } from "../currencies";
 
 describe("auth validators", () => {
   it("normalises email", () => {
@@ -19,7 +20,7 @@ describe("auth validators", () => {
     expect(resetSchema.safeParse({ password: long, confirmPassword: long }).success).toBe(false);
   });
   it("every supported currency can be parsed by the money helpers", () => {
-    for (const c of CURRENCIES) expect(() => toMinorUnits("1", c)).not.toThrow();
+    for (const c of CURRENCIES) expect(() => toMinorUnits("1", c.code), c.code).not.toThrow();
   });
   it("validates onboarding input", () => {
     const ok = { displayName: "A", currency: "MAD", timezone: "Africa/Casablanca", accountName: "Main", accountType: "bank", openingBalance: "1500.50" };

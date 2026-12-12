@@ -1,15 +1,10 @@
 /**
  * Money helpers. Amounts are integers in minor units (cents). No floats anywhere.
  */
-const EXPONENTS: Record<string, number> = {
-  MAD: 2, USD: 2, EUR: 2, GBP: 2, CAD: 2, AED: 2, SAR: 2,
-  JPY: 0, KWD: 3,
-};
+import { currencyDecimals } from "./currencies";
 
 export function currencyExponent(currency: string): number {
-  const e = EXPONENTS[currency.toUpperCase()];
-  if (e === undefined) throw new Error(`Unsupported currency: ${currency}`);
-  return e;
+  return currencyDecimals(currency);
 }
 
 /** Parse a user-typed decimal string ("12.50") into minor units (1250). */
@@ -58,4 +53,19 @@ export function splitMoney(minor: number, currency: string, locale = "en-US") {
     fraction: exp === 0 ? "" : String(abs % base).padStart(exp, "0"),
     currency: currency.toUpperCase(),
   };
+}
+
+/** Plain decimal text for an input box, using integer maths: 55556 MAD -> "555.56", 3000 KWD -> "3". */
+export function toDecimalString(minor: number, currency: string): string {
+  const exp = currencyExponent(currency);
+  const abs = Math.abs(minor);
+  if (exp === 0) return `${minor < 0 ? "-" : ""}${abs}`;
+  const base = 10 ** exp;
+  const frac = String(abs % base).padStart(exp, "0").replace(/0+$/, "");
+  return `${minor < 0 ? "-" : ""}${Math.floor(abs / base)}${frac ? "." + frac : ""}`;
+}
+
+/** An exchange rate for display only (never used in calculations): 4 to 6 significant digits. */
+export function formatRate(rate: number): string {
+  return new Intl.NumberFormat("en", { maximumSignificantDigits: 6 }).format(rate);
 }

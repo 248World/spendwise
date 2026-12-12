@@ -6,9 +6,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { CurrencyOptions } from "@/components/ui/currency-options";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
 import { createBudget } from "@/app/actions/budgets";
-import { CURRENCIES } from "@/lib/validators/auth";
 import { budgetSchema, type BudgetFields } from "@/lib/validators/budgets";
 
 
@@ -60,7 +60,7 @@ export function BudgetForm({ month, defaultCurrency, categories }: { month: stri
         </Field>
         <Field id="currency" label="Currency" error={errors.currency?.message}>
           <Select id="currency" {...register("currency")}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            <CurrencyOptions preferred={[defaultCurrency]} />
           </Select>
         </Field>
       </div>

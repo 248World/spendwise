@@ -14,11 +14,13 @@ export interface TxRow {
   occurred_on: string;
   account: { name: string } | null;
   category: { name: string } | null;
+  original_amount?: number | null;
+  original_currency?: string | null;
 }
 
 /** The select list that matches TxRow. */
 export const TX_SELECT =
-  "id, type, direction, status, amount, currency, description, counterparty, occurred_on, account:accounts(name), category:categories(name)";
+  "id, type, direction, status, amount, currency, description, counterparty, occurred_on, account:accounts(name), category:categories(name), original_amount, original_currency";
 
 const KIND: Record<TxRow["type"], string> = {
   income: "Income", expense: "Expense", transfer_out: "Transfer out", transfer_in: "Transfer in", reversal: "Reversal",
@@ -37,6 +39,7 @@ function Row({ r, showDate }: { r: TxRow; showDate: boolean }) {
             {showDate && <span>{rangeText(r.occurred_on, r.occurred_on)}</span>}
             <span>{r.category?.name ?? KIND[r.type]}</span>
             <span>{r.account?.name ?? "Account"}</span>
+            {r.original_currency && r.original_amount != null && <span>Paid {formatMoney(Number(r.original_amount), r.original_currency)}</span>}
             {r.status === "reversed" && <span className="text-warn">Reversed</span>}
           </p>
         </div>

@@ -25,6 +25,10 @@ describe("friendlyDbError", () => {
     expect(friendlyDbError({ message: "already_reversed" })).toMatch(/already been reversed/i);
     expect(friendlyDbError({ message: "not_editable" })).toMatch(/only income and expenses/i);
   });
+  it("maps currency conversion errors", () => {
+    expect(friendlyDbError({ message: "rate_unavailable" })).toMatch(/no exchange rate/i);
+    expect(friendlyDbError({ message: "rate_out_of_range" })).toMatch(/10%/);
+  });
   it("handles missing errors", () => {
     expect(friendlyDbError(null)).toBeTruthy();
   });

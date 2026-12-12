@@ -16,6 +16,10 @@ const MESSAGES: Record<string, string> = {
   already_reversed: "This transaction has already been reversed.",
   cannot_reverse_reversal: "A reversal cannot be reversed. Record a new entry instead.",
   not_editable: "Only income and expenses can be edited.",
+  rate_unavailable: "No exchange rate is available for that currency on that date.",
+  rate_out_of_range: "That amount is more than 10% away from the market exchange rate. Check it and try again.",
+  unknown_currency: "That currency is not supported.",
+  amount_too_small: "That amount is too small to convert.",
   balance_negative: "That account is overdrawn, so overdraft cannot be turned off yet.",
 };
 

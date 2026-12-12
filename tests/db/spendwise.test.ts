@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
+import { CURRENCIES } from "../../src/lib/currencies";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -140,10 +141,11 @@ describe("transfers and savings", () => {
     expect(await api.balance(A, from)).toBe(100);
     expect(await api.balance(A, to)).toBe(0);
   });
-  it("rejects transfers across currencies", async () => {
+  it("refuses a cross-currency transfer when no exchange rate is stored", async () => {
     const mad = await api.account(A, "C-mad", "bank", "MAD", 1000);
     const usd = await api.account(A, "C-usd", "bank", "USD", 0);
-    await expect(api.transfer(A, mad, usd, 100)).rejects.toThrow(/currency_mismatch/);
+    await pool.query("delete from fx_rates"); // no stored exchange rate, so the conversion cannot be priced
+    await expect(api.transfer(A, mad, usd, 100)).rejects.toThrow(/rate_unavailable/);
   });
   it("savings goal progress follows transfers, not income; reversal removes progress", async () => {
     const bank = await api.account(A, "G-bank", "bank", "MAD", 0);
@@ -347,7 +349,7 @@ describe("RLS isolation: User A vs User B", () => {
     await expect(asAnon((c) => c.query("select public.create_account('x','bank','MAD',0,false)"))).rejects.toThrow(/permission denied/);
   });
   it("internal helper functions are not callable by users", async () => {
-    await expect(asUser(A, (c) => c.query("select public._post_single('income',$1::uuid,100,null,null,null,null,null,null,null)", [accA]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(A, (c) => c.query("select public._post_single('income',$1::uuid,100,null,null,null,null,null,null,null,null,null)", [accA]))).rejects.toThrow(/permission denied/);
     await expect(asUser(A, (c) => c.query("select public.write_audit($1::uuid,'x','y',null,null,null)", [A]))).rejects.toThrow(/permission denied/);
   });
 });
@@ -568,6 +570,251 @@ describe("list_transactions (history)", () => {
     expect(await list(W)).toHaveLength(0);
     expect(await list(W, { p_account: mad })).toHaveLength(0);
     await expect(asAnon((c) => c.query("select * from public.list_transactions()"))).rejects.toThrow(/permission denied/);
+  });
+});
+
+
+describe("currencies and exchange rates", () => {
+  const rates = async (day = "current_date", extra: Record<string, number> = {}) => {
+    const all: Record<string, number> = { MAD: 10, EUR: 0.9, JPY: 150, KWD: 0.3, GBP: 0.8, ...extra };
+    for (const [q, r] of Object.entries(all)) {
+      await pool.query(`insert into fx_rates (rate_date, quote, rate, source) values (${day}, $1, $2, 'test')
+                        on conflict (rate_date, quote) do update set rate = excluded.rate`, [q, r]);
+    }
+  };
+  const rpc = (u: string, sql: string, params: unknown[] = []) => asUser(u, async (c) => (await c.query(sql, params)).rows);
+  const spendFx = (u: string, acc: string, amt: number, cur: string | null, extra: { accountAmount?: number; key?: string; cat?: string } = {}) =>
+    asUser(u, async (c) => (await c.query(
+      "select public.record_expense(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_key=>$4, p_currency=>$5, p_account_amount=>$6::bigint) id",
+      [acc, amt, extra.cat ?? null, extra.key ?? null, cur, extra.accountAmount ?? null])).rows[0].id as string);
+  const earnFx = (u: string, acc: string, amt: number, cur: string | null, accountAmount?: number) =>
+    asUser(u, async (c) => (await c.query(
+      "select public.record_income(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_currency=>$3, p_account_amount=>$4::bigint) id", [acc, amt, cur, accountAmount ?? null])).rows[0].id as string);
+  const xfer = (u: string, from: string, to: string, amt: number, extra: { toAmount?: number; goal?: string } = {}) =>
+    asUser(u, async (c) => (await c.query(
+      "select public.record_transfer(p_from_account=>$1::uuid, p_to_account=>$2::uuid, p_amount=>$3::bigint, p_to_amount=>$4::bigint, p_goal_id=>$5::uuid) id",
+      [from, to, amt, extra.toAmount ?? null, extra.goal ?? null])).rows[0].id as string);
+  const row = async (id: string) => (await pool.query("select * from transactions where id=$1", [id])).rows[0];
+
+  beforeEach(async () => { await pool.query("delete from fx_rates"); });
+  afterAll(async () => { await pool.query("delete from fx_rates"); });
+
+  it("the database catalogue matches the app's list, including decimal places", async () => {
+    const db = (await pool.query("select code, minor_units from currencies order by code")).rows.map((r) => [r.code, Number(r.minor_units)]);
+    expect(db).toEqual(CURRENCIES.map((c) => [c.code, c.minorUnits]));
+  });
+  it("refuses accounts in a currency that does not exist", async () => {
+    const U = await newUser();
+    await expect(api.account(U, "Bad", "bank", "XXX", 0)).rejects.toThrow(/foreign key/i);
+    await expect(api.account(U, "Gone", "bank", "BGN", 0)).rejects.toThrow(/foreign key/i); // withdrawn in 2026
+  });
+  it("prices a pair directly, through USD, and as 1 for the same currency", async () => {
+    await rates();
+    const U = await newUser();
+    const one = async (a: string, b: string) => (await rpc(U, "select rate from public.fx_rate($1,$2,current_date)", [a, b]))[0].rate;
+    expect(Number(await one("USD", "MAD"))).toBe(10);
+    expect(Number(await one("MAD", "USD"))).toBeCloseTo(0.1, 12);
+    expect(Number(await one("EUR", "MAD"))).toBeCloseTo(10 / 0.9, 9);
+    expect(Number(await one("MAD", "MAD"))).toBe(1);
+  });
+  it("uses the newest stored day within 7 days, never a future day, and otherwise refuses", async () => {
+    const U = await newUser();
+    await rates("current_date - 5", { MAD: 9.5 });
+    const a = await rpc(U, "select rate, rate_date::text d from public.fx_rate('USD','MAD',current_date)");
+    expect(Number(a[0].rate)).toBe(9.5);
+    expect(a[0].d).toBe((await pool.query("select (current_date - 5)::text d")).rows[0].d);
+    await rates("current_date + 1", { MAD: 99 });                 // tomorrow's rate must not leak backwards
+    expect(Number((await rpc(U, "select rate from public.fx_rate('USD','MAD',current_date)"))[0].rate)).toBe(9.5);
+    await pool.query("delete from fx_rates");
+    await rates("current_date - 10");
+    await expect(rpc(U, "select * from public.fx_rate('USD','MAD',current_date)")).rejects.toThrow(/rate_unavailable/);
+  });
+  it("converts exactly between currencies with different decimal places", async () => {
+    const U = await newUser();
+    const conv = async (amt: number, from: string, to: string, rate: number) =>
+      Number((await rpc(U, "select public.convert_minor($1::bigint,$2,$3,$4::numeric) v", [amt, from, to, rate]))[0].v);
+    expect(await conv(10_000, "USD", "JPY", 150)).toBe(15_000);         // $100.00 -> 15,000 yen (no decimals)
+    expect(await conv(1_000, "USD", "KWD", 0.3)).toBe(3_000);           // $10.00 -> 3.000 dinars (3 decimals)
+    expect(await conv(12_345, "MAD", "USD", 0.1)).toBe(1_235);          // 1234.5 rounds half up
+    expect(await conv(15_000, "JPY", "KWD", 0.002)).toBe(30_000);       // 15,000 yen -> 30.000 dinars
+    expect(await conv(1, "USD", "MAD", 10)).toBe(10);
+  });
+  it("a foreign-currency expense charges the converted amount and remembers the rate", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 100_000);
+    const id = await spendFx(U, mad, 5_000, "EUR");                      // 50.00 EUR
+    const r = await row(id);
+    expect(Number(r.amount)).toBe(55_556);                               // 50 x 11.1111... = 555.56 MAD
+    expect(r.currency).toBe("MAD");
+    expect([Number(r.original_amount), r.original_currency]).toEqual([5_000, "EUR"]);
+    expect(Number(r.fx_rate)).toBeCloseTo(10 / 0.9, 9);
+    expect(r.fx_rate_date).toBeTruthy();
+    expect(await api.balance(U, mad)).toBe(100_000 - 55_556);
+    expect(await api.reconcileOk(U)).toBe(true);
+  });
+  it("the stored rate is permanent: later rate changes never touch past transactions", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 100_000);
+    const id = await spendFx(U, mad, 5_000, "EUR");
+    await rates("current_date", { MAD: 20 });                            // the market doubles afterwards
+    expect(Number((await row(id)).amount)).toBe(55_556);
+    await expect(pool.query("update transactions set fx_rate = 1 where id=$1", [id])).rejects.toThrow(/ledger_immutable/);
+    await expect(pool.query("update transactions set original_amount = 1 where id=$1", [id])).rejects.toThrow(/ledger_immutable/);
+  });
+  it("accepts the real amount from a bank statement only within 10% of market", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    expect(Number((await row(await spendFx(U, mad, 5_000, "EUR", { accountAmount: 57_000 }))).amount)).toBe(57_000);   // card fee
+    await expect(spendFx(U, mad, 5_000, "EUR", { accountAmount: 70_000 })).rejects.toThrow(/rate_out_of_range/);
+    await expect(spendFx(U, mad, 5_000, "EUR", { accountAmount: 40_000 })).rejects.toThrow(/rate_out_of_range/);
+    await expect(spendFx(U, mad, 5_000, "EUR", { accountAmount: 0 })).rejects.toThrow(/invalid_amount/);
+    await expect(spendFx(U, mad, 5_000, null, { accountAmount: 4_000 })).rejects.toThrow(/invalid_amount/);  // no conversion, so no override
+  });
+  it("fails clearly without a rate, and checks funds against the converted amount", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 50_000);
+    await expect(spendFx(U, mad, 5_000, "EUR")).rejects.toThrow(/rate_unavailable/);
+    await rates();
+    await expect(spendFx(U, mad, 5_000, "EUR")).rejects.toThrow(/insufficient_funds/);   // 555.56 MAD needed, 500.00 held
+    await expect(spendFx(U, mad, 5_000, "ZZZ")).rejects.toThrow(/rate_unavailable/);
+    expect(await api.balance(U, mad)).toBe(50_000);
+  });
+  it("foreign-currency income works the same way", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 0);
+    const r = await row(await earnFx(U, mad, 10_000, "USD"));            // $100.00 -> 1000.00 MAD
+    expect(Number(r.amount)).toBe(100_000);
+    expect(r.original_currency).toBe("USD");
+    expect(await api.balance(U, mad)).toBe(100_000);
+  });
+  it("duplicate submissions of a foreign transaction post once, even in parallel", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    const key = randomUUID();
+    const ids = await Promise.all(Array.from({ length: 6 }, () => spendFx(U, mad, 5_000, "EUR", { key })));
+    expect(new Set(ids).size).toBe(1);
+    expect(await api.balance(U, mad)).toBe(1_000_000 - 55_556);
+    await expect(spendFx(U, mad, 6_000, "EUR", { key })).rejects.toThrow(/idempotency_key_reused/);
+  });
+  it("budgets and the dashboard count the converted amount in the account's currency", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    const cat = await api.category("expense", "Groceries");
+    await asUser(U, (c) => c.query("insert into budgets (user_id,category_id,month,currency,limit_amount) values ($1,$2,date_trunc('month',current_date)::date,'MAD',100000)", [U, cat]));
+    await spendFx(U, mad, 5_000, "EUR", { cat });
+    const b = await rpc(U, "select * from public.budget_progress(current_date)");
+    expect(Number(b[0].spent_amount)).toBe(55_556);
+    const s = await rpc(U, "select * from public.cashflow_summary(current_date - 1, current_date, 'MAD')");
+    expect(Number(s[0].expense)).toBe(55_556);
+    const none = await rpc(U, "select * from public.cashflow_summary(current_date - 1, current_date, 'EUR')");
+    expect(Number(none[0].expense)).toBe(0);                             // never mixed into another currency
+  });
+  it("transfers between currencies move the converted amount and lock the rate on both sides", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Dirhams", "bank", "MAD", 100_000);
+    const usd = await api.account(U, "Dollars", "savings", "USD", 0);
+    const tid = await xfer(U, mad, usd, 10_000);                         // 100.00 MAD -> 10.00 USD
+    expect(await api.balance(U, mad)).toBe(90_000);
+    expect(await api.balance(U, usd)).toBe(1_000);
+    const legs = (await pool.query("select type, amount, currency, fx_rate from transactions where transfer_id=$1 order by type::text", [tid])).rows;
+    expect(legs.map((l) => [l.type, Number(l.amount), l.currency])).toEqual([["transfer_in", 1_000, "USD"], ["transfer_out", 10_000, "MAD"]]);
+    expect(legs.every((l) => Number(l.fx_rate) === 0.1)).toBe(true);
+    expect(await api.reconcileOk(U)).toBe(true);
+    expect(await api.count(U, "select count(*) n from transactions where type in ('income','expense')")).toBe(0);
+  });
+  it("transfers mix decimal places correctly (yen to dinars)", async () => {
+    await rates();
+    const U = await newUser();
+    const jpy = await api.account(U, "Yen", "bank", "JPY", 1_000_000);
+    const kwd = await api.account(U, "Dinars", "bank", "KWD", 0);
+    await xfer(U, jpy, kwd, 15_000);
+    expect(await api.balance(U, jpy)).toBe(985_000);
+    expect(await api.balance(U, kwd)).toBe(30_000);                      // 30.000 KWD
+  });
+  it("a transfer's received amount can follow the bank's real rate, within 10% of market", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Dirhams", "bank", "MAD", 1_000_000);
+    const usd = await api.account(U, "Dollars", "bank", "USD", 0);
+    await xfer(U, mad, usd, 10_000, { toAmount: 950 });                  // 5% worse than market
+    expect(await api.balance(U, usd)).toBe(950);
+    await expect(xfer(U, mad, usd, 10_000, { toAmount: 500 })).rejects.toThrow(/rate_out_of_range/);
+    await expect(xfer(U, mad, usd, 10_000, { toAmount: 2_000 })).rejects.toThrow(/rate_out_of_range/);
+    const eur = await api.account(U, "Euros", "bank", "EUR", 0);
+    await expect(xfer(U, usd, eur, 1, { toAmount: 5 })).rejects.toThrow(/insufficient_funds|rate_out_of_range|amount_too_small/);
+    const mad2 = await api.account(U, "Dirhams 2", "bank", "MAD", 0);
+    await expect(xfer(U, mad, mad2, 100, { toAmount: 90 })).rejects.toThrow(/invalid_amount/);   // same currency: no override
+  });
+  it("goal progress counts what the savings account actually received", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Dirhams", "bank", "MAD", 100_000);
+    const usd = await api.account(U, "Dollars", "savings", "USD", 0);
+    const goal = (await asUser(U, (c) => c.query("insert into savings_goals (user_id,name,target_amount,currency,account_id) values ($1,'Trip',10000,'USD',$2) returning id", [U, usd]))).rows[0].id;
+    const tid = await xfer(U, mad, usd, 10_000, { goal });
+    const prog = async () => (await rpc(U, "select saved_amount s from goal_progress where goal_id=$1", [goal]))[0].s;
+    expect(Number(await prog())).toBe(1_000);
+    const inLeg = (await pool.query("select id from transactions where transfer_id=$1 and type='transfer_in'", [tid])).rows[0].id;
+    await api.reverse(U, inLeg);
+    expect(Number(await prog())).toBe(0);
+  });
+  it("reversing a foreign or cross-currency transaction restores every balance and keeps the details", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Dirhams", "bank", "MAD", 200_000);
+    const usd = await api.account(U, "Dollars", "bank", "USD", 0);
+    const spent = await spendFx(U, mad, 5_000, "EUR");
+    await api.reverse(U, spent);
+    expect(await api.balance(U, mad)).toBe(200_000);
+    const rev = (await pool.query("select * from transactions where reversal_of=$1", [spent])).rows[0];
+    expect([Number(rev.original_amount), rev.original_currency]).toEqual([5_000, "EUR"]);
+    const tid = await xfer(U, mad, usd, 10_000);
+    const out = (await pool.query("select id from transactions where transfer_id=$1 and type='transfer_out'", [tid])).rows[0].id;
+    await api.reverse(U, out);
+    expect(await api.balance(U, mad)).toBe(200_000);
+    expect(await api.balance(U, usd)).toBe(0);
+    expect(await api.reconcileOk(U)).toBe(true);
+  });
+  it("history shows the original amount and currency", async () => {
+    await rates();
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    await spendFx(U, mad, 5_000, "EUR");
+    const rows = await rpc(U, "select * from public.list_transactions()");
+    expect([Number(rows[0].original_amount), rows[0].original_currency, Number(rows[0].amount)]).toEqual([5_000, "EUR", 55_556]);
+  });
+  it("fx_quote prices a conversion without posting anything", async () => {
+    await rates();
+    const U = await newUser();
+    const q = (await rpc(U, "select * from public.fx_quote(5000::bigint,'EUR','MAD',current_date)"))[0];
+    expect(Number(q.converted)).toBe(55_556);
+    expect(q.rate_date).toBeTruthy();
+    expect(await api.count(U, "select count(*) n from transactions")).toBe(0);
+  });
+  it("people can read rates and currencies but never write them", async () => {
+    await rates();
+    const U = await newUser();
+    expect(await api.count(U, "select count(*) n from fx_rates")).toBeGreaterThan(0);
+    expect(await api.count(U, "select count(*) n from currencies")).toBe(CURRENCIES.length);
+    await expect(asUser(U, (c) => c.query("insert into fx_rates (rate_date, quote, rate, source) values (current_date, 'MAD', 1, 'me')"))).rejects.toThrow(/permission denied/);
+    await expect(asUser(U, (c) => c.query("update fx_rates set rate = 1"))).rejects.toThrow(/permission denied/);
+    await expect(asUser(U, (c) => c.query("delete from fx_rates"))).rejects.toThrow(/permission denied/);
+    await expect(asUser(U, (c) => c.query("insert into currencies (code, name, minor_units) values ('AAA','x',2)"))).rejects.toThrow(/permission denied/);
+    await expect(asAnon((c) => c.query("select * from fx_rates"))).rejects.toThrow(/permission denied/);
+  });
+  it("another user cannot use my accounts as a foreign-currency target", async () => {
+    await rates();
+    const U = await newUser();
+    const V = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 100_000);
+    await expect(spendFx(V, mad, 5_000, "EUR")).rejects.toThrow(/account_not_found/);
   });
 });
 

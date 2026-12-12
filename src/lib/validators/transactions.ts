@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isSupportedCurrency } from "../currencies";
 
 export const PAYMENT_METHODS = ["cash", "card", "bank_transfer", "mobile", "other"] as const;
 
@@ -27,6 +28,10 @@ export const txFieldsSchema = z.object({
   notes: optionalText(2000),
   date: isoDate,
   paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  /** Currency the amount was paid or received in. Empty means the account's own currency. */
+  currency: z.union([z.string().refine(isSupportedCurrency, "Choose a currency"), z.literal("")]).optional(),
+  /** What the account was really charged or credited, if different from the market conversion. */
+  accountAmount: z.union([amount, z.literal("")]).optional(),
 });
 
 /** Server-side schema: same fields plus the duplicate-protection key. */
@@ -39,7 +44,7 @@ export type TxFields = z.infer<typeof txFieldsSchema>;
 export const accountSchema = z.object({
   name: z.string().trim().min(1, "Name the account").max(80),
   type: z.enum(["cash", "bank", "savings", "other"]),
-  currency: z.string().regex(/^[A-Z]{3}$/, "Choose a currency"),
+  currency: z.string().refine(isSupportedCurrency, "Choose a currency"),
   openingBalance: amount,
   allowOverdraft: z.boolean(),
 });

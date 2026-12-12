@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { isSupportedCurrency } from "../currencies";
 
-/** Keep in sync with EXPONENTS in src/lib/money.ts (a unit test enforces it). */
-export const CURRENCIES = ["MAD", "USD", "EUR", "GBP", "CAD", "AED", "SAR", "JPY", "KWD"] as const;
+/** A currency from the full catalogue (src/lib/currencies.ts). */
+export const currencyCode = z.string().refine(isSupportedCurrency, "Choose a currency");
 export const ACCOUNT_TYPES = ["cash", "bank", "savings", "other"] as const;
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address").max(254);
@@ -40,7 +41,7 @@ export const resetSchema = z
 
 export const onboardingSchema = z.object({
   displayName: z.string().trim().min(1, "Enter your name").max(60),
-  currency: z.enum(CURRENCIES),
+  currency: currencyCode,
   timezone: z.string().min(1).max(64),
   accountName: z.string().trim().min(1, "Name your first account").max(80),
   accountType: z.enum(ACCOUNT_TYPES),

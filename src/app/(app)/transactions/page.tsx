@@ -12,7 +12,7 @@ export const metadata = { title: "Transactions" };
 
 interface HistoryRow {
   id: string; type: TxRow["type"]; direction: TxRow["direction"]; status: TxRow["status"]; amount: number; currency: string;
-  description: string; counterparty: string | null; occurred_on: string; account_name: string; category_name: string | null; total_count: number;
+  description: string; counterparty: string | null; occurred_on: string; account_name: string; category_name: string | null; original_amount: number | null; original_currency: string | null; total_count: number;
 }
 
 export default async function TransactionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -42,6 +42,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     id: r.id, type: r.type, direction: r.direction, status: r.status, amount: Number(r.amount), currency: r.currency,
     description: r.description, counterparty: r.counterparty, occurred_on: r.occurred_on,
     account: { name: r.account_name }, category: r.category_name ? { name: r.category_name } : null,
+    original_amount: r.original_amount == null ? null : Number(r.original_amount), original_currency: r.original_currency,
   }));
   const currencies = [...new Set((accounts ?? []).map((a: { currency: string }) => a.currency))].sort();
   const filtered = activeFilterCount(filters) > 0;

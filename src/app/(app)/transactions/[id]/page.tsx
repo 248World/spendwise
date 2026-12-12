@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime, rangeText } from "@/lib/dates";
+import { formatMoney, formatRate } from "@/lib/money";
 import { describeAudit, type AuditEntry } from "@/lib/audit";
 import { isUuid } from "@/lib/history";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ interface Tx {
   status: "posted" | "reversed"; amount: number; currency: string; description: string; counterparty: string | null;
   notes: string | null; payment_method: string | null; occurred_on: string; created_at: string; updated_at: string;
   transfer_id: string | null; reversal_of: string | null; category_id: string | null;
+  original_amount: number | null; original_currency: string | null; fx_rate: number | null; fx_rate_date: string | null;
   account: { name: string } | null; category: { name: string } | null;
 }
 
@@ -40,7 +42,7 @@ export default async function TransactionDetailPage({ params }: { params: Promis
   // Row Level Security: someone else's transaction simply comes back as null here.
   const { data } = await supabase
     .from("transactions")
-    .select("id, type, direction, status, amount, currency, description, counterparty, notes, payment_method, occurred_on, created_at, updated_at, transfer_id, reversal_of, category_id, account:accounts(name), category:categories(name)")
+    .select("id, type, direction, status, amount, currency, description, counterparty, notes, payment_method, occurred_on, created_at, updated_at, transfer_id, reversal_of, category_id, original_amount, original_currency, fx_rate, fx_rate_date, account:accounts(name), category:categories(name)")
     .eq("id", id)
     .maybeSingle();
   if (!data) notFound();
@@ -50,7 +52,7 @@ export default async function TransactionDetailPage({ params }: { params: Promis
   const entityIds = [t.id, t.transfer_id, t.reversal_of].filter((v): v is string => Boolean(v));
   const [partnerRes, reversedByRes, originalRes, auditRes, catRes, profileRes] = await Promise.all([
     isTransfer
-      ? supabase.from("transactions").select("id, account:accounts(name)").eq("transfer_id", t.transfer_id!).neq("id", t.id).in("type", ["transfer_in", "transfer_out"]).maybeSingle()
+      ? supabase.from("transactions").select("id, amount, currency, account:accounts(name)").eq("transfer_id", t.transfer_id!).neq("id", t.id).in("type", ["transfer_in", "transfer_out"]).maybeSingle()
       : none,
     supabase.from("transactions").select("id").eq("reversal_of", t.id).maybeSingle(),
     t.reversal_of ? supabase.from("transactions").select("id, description").eq("id", t.reversal_of).maybeSingle() : none,
@@ -58,7 +60,7 @@ export default async function TransactionDetailPage({ params }: { params: Promis
     supabase.from("categories").select("id, name, kind").order("name"),
     supabase.from("profiles").select("timezone").single(),
   ]);
-  const partner = partnerRes.data as { id: string; account: { name: string } | null } | null;
+  const partner = partnerRes.data as { id: string; amount: number; currency: string; account: { name: string } | null } | null;
   const reversedBy = reversedByRes.data as { id: string } | null;
   const original = originalRes.data as { id: string; description: string } | null;
   const audit = (auditRes.data ?? []) as AuditEntry[];
@@ -102,6 +104,26 @@ export default async function TransactionDetailPage({ params }: { params: Promis
         <dl className="divide-y divide-line">
           <Item label="Account">{t.account?.name ?? "Unknown"}</Item>
           {partner && <Item label={t.type === "transfer_out" ? "Sent to" : "Received from"}><Link href={`/transactions/${partner.id}`} className="text-ink underline underline-offset-4 hover:no-underline">{partner.account?.name ?? "Other account"}</Link></Item>}
+          {partner && partner.currency !== t.currency && t.fx_rate != null && (
+            <>
+              <Item label={t.type === "transfer_out" ? "Received there" : "Sent from there"}>{formatMoney(Number(partner.amount), partner.currency)}</Item>
+              <Item label="Market rate">
+                1 {t.type === "transfer_out" ? t.currency : partner.currency} = {formatRate(Number(t.fx_rate))} {t.type === "transfer_out" ? partner.currency : t.currency}
+                {t.fx_rate_date && <span className="block text-xs text-mute">Locked using the rate for {rangeText(t.fx_rate_date, t.fx_rate_date)}</span>}
+              </Item>
+            </>
+          )}
+          {t.original_currency && t.original_amount != null && (
+            <>
+              <Item label="Original amount">{formatMoney(Number(t.original_amount), t.original_currency)}</Item>
+              {t.fx_rate != null && (
+                <Item label="Exchange rate">
+                  1 {t.original_currency} = {formatRate(Number(t.fx_rate))} {t.currency}
+                  {t.fx_rate_date && <span className="block text-xs text-mute">Locked using the rate for {rangeText(t.fx_rate_date, t.fx_rate_date)}</span>}
+                </Item>
+              )}
+            </>
+          )}
           {!isTransfer && <Item label="Category">{t.category?.name ?? "No category"}</Item>}
           {t.counterparty && !isTransfer && <Item label={t.type === "income" ? "Source" : "Merchant"}>{t.counterparty}</Item>}
           {t.payment_method && <Item label="Payment method">{METHOD[t.payment_method] ?? t.payment_method}</Item>}

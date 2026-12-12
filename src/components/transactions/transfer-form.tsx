@@ -8,6 +8,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field, FormError, FormNotice } from "@/components/auth/field";
+import { RateQuote } from "@/components/transactions/rate-quote";
+import { useRateQuote } from "@/hooks/use-rate-quote";
 import { recordTransfer } from "@/app/actions/transfers";
 import { formatMoney } from "@/lib/money";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -42,7 +44,7 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
     resolver: zodResolver(transferFieldsSchema),
     defaultValues: {
       fromAccountId: startFrom?.id ?? "", toAccountId: startTo?.id ?? "", amount: "", date: "",
-      description: "", notes: "", goalId: startGoal?.id ?? "",
+      description: "", notes: "", goalId: startGoal?.id ?? "", toAmount: "",
     },
   });
 
@@ -52,6 +54,10 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
   const toId = useWatch({ control, name: "toAccountId" });
   const from = accounts.find((a) => a.id === fromId);
   const to = accounts.find((a) => a.id === toId);
+  const amountText = useWatch({ control, name: "amount" }) ?? "";
+  const dateText = useWatch({ control, name: "date" }) ?? "";
+  const cross = Boolean(from && to && from.currency !== to.currency);
+  const quote = useRateQuote(amountText, cross && from ? from.currency : "", cross && to ? to.currency : "", dateText);
   const goalChoices = to?.type === "savings"
     ? goals.filter((g) => g.currency === to.currency && (!g.account_id || g.account_id === to.id))
     : [];
@@ -61,11 +67,11 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
     setNotice(undefined);
     const goalId = goalChoices.some((g) => g.id === values.goalId) ? values.goalId : "";
     start(async () => {
-      const res = await recordTransfer({ ...values, goalId, idempotencyKey: key });
+      const res = await recordTransfer({ ...values, goalId, toAmount: cross ? values.toAmount : "", idempotencyKey: key });
       if (res.ok) {
         setNotice(res.message);
         setKey(newIdempotencyKey());
-        reset({ ...values, amount: "", description: "", notes: "" });
+        reset({ ...values, amount: "", description: "", notes: "", toAmount: "" });
         router.refresh();
       } else {
         setError(res.error);
@@ -105,10 +111,13 @@ export function TransferForm({ accounts, goals, defaultGoalId }: { accounts: Tra
         </Select>
       </Field>
 
-      {from && to && from.currency !== to.currency && (
-        <p className="rounded-md bg-warn-tint px-3 py-2 text-sm text-warn">
-          These accounts use different currencies ({from.currency} and {to.currency}). Transfers between currencies are not supported yet.
-        </p>
+      {cross && from && to && (
+        <>
+          <RateQuote state={quote} from={from.currency} to={to.currency} date={dateText} resultLabel="The destination will receive" />
+          <Field id="toAmount" label={`Amount actually received in ${to.currency} (optional)`} hint="Leave empty to use the converted amount. Enter your bank's figure if it differs." error={errors.toAmount?.message}>
+            <Input id="toAmount" inputMode="decimal" autoComplete="off" placeholder={quote.status === "ready" ? quote.quote.convertedText : "0.00"} {...register("toAmount")} />
+          </Field>
+        </>
       )}
 
       {goalChoices.length > 0 && (

@@ -6,7 +6,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { completeOnboarding } from "@/app/actions/onboarding";
-import { ACCOUNT_TYPES, CURRENCIES, onboardingSchema, type OnboardingInput } from "@/lib/validators/auth";
+import { ACCOUNT_TYPES, onboardingSchema, type OnboardingInput } from "@/lib/validators/auth";
+import { CurrencyOptions } from "@/components/ui/currency-options";
 import { Field, FormError } from "./field";
 
 
@@ -46,7 +47,7 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
       </Field>
       <Field id="currency" label="Default currency" error={errors.currency?.message}>
         <Select id="currency" {...register("currency")}>
-          {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          <CurrencyOptions />
         </Select>
       </Field>
       <input type="hidden" {...register("timezone")} />
