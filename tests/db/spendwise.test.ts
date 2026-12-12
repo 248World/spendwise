@@ -470,6 +470,107 @@ describe("dashboard aggregates", () => {
   });
 });
 
+
+describe("list_transactions (history)", () => {
+  const list = (u: string, args: Record<string, unknown> = {}) =>
+    asUser(u, async (c) => {
+      const keys = Object.keys(args);
+      const named = keys.map((k, i) => `${k} => $${i + 1}`).join(", ");
+      return (await c.query(`select * from public.list_transactions(${named})`, keys.map((k) => args[k]))).rows;
+    });
+  const post = (u: string, sql: string, params: unknown[]) => asUser(u, (c) => c.query(sql, params));
+
+  let U: string, mad: string, usd: string, sav: string, groceries: string, transport: string;
+  beforeAll(async () => {
+    U = await newUser();
+    mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    usd = await api.account(U, "Dollars", "bank", "USD", 1_000_000);
+    sav = await api.account(U, "Save", "savings", "MAD", 0);
+    groceries = await api.category("expense", "Groceries");
+    transport = await api.category("expense", "Transport");
+    const exp = (acc: string, amt: number, cat: string | null, cp: string, desc: string, notes: string | null, date: string) =>
+      post(U, "select public.record_expense(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_counterparty=>$4, p_description=>$5, p_notes=>$6, p_date=>$7::date)", [acc, amt, cat, cp, desc, notes, date]);
+    await exp(mad, 5_000, groceries, "Marjane", "Weekly shop", null, "2026-12-01");
+    await exp(mad, 1_200, transport, "Careem", "Taxi to airport", "ride 100% fun", "2026-12-02");
+    await exp(mad, 900, groceries, "Bakery", "Bread_and_pastry", null, "2026-12-03");
+    await exp(usd, 700, null, "Store", "Online order", null, "2026-12-04");
+    await post(U, "select public.record_income(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_counterparty=>'Acme', p_description=>'December salary', p_date=>'2026-12-05'::date)", [mad, 300_000]);
+    await api.transfer(U, mad, sav, 50_000);
+  });
+
+  it("returns everything by default, newest first, with a total", async () => {
+    const rows = await list(U);
+    expect(rows).toHaveLength(7); // 4 expenses + 1 income + 2 transfer legs
+    expect(Number(rows[0].total_count)).toBe(7);
+    const dates = rows.map((r) => r.occurred_on.toISOString().slice(0, 10));
+    expect([...dates].sort().reverse()).toEqual(dates);
+  });
+  it("searches description, merchant and notes, case-insensitively", async () => {
+    expect((await list(U, { p_q: "marjane" })).map((r) => r.description)).toEqual(["Weekly shop"]);
+    expect((await list(U, { p_q: "TAXI" })).length).toBe(1);
+    expect((await list(U, { p_q: "careem" })).length).toBe(1);
+    expect((await list(U, { p_q: "fun" })).length).toBe(1);
+  });
+  it("treats % _ and \\ in the search literally", async () => {
+    expect((await list(U, { p_q: "100%" })).length).toBe(1);   // only the note "ride 100% fun"
+    expect((await list(U, { p_q: "%" })).length).toBe(1);      // not "match everything"
+    expect((await list(U, { p_q: "bread_and" })).length).toBe(1);
+    expect((await list(U, { p_q: "bread and" })).length).toBe(0); // _ is not a wildcard
+    expect((await list(U, { p_q: "\\" })).length).toBe(0);
+    expect((await list(U, { p_q: "'; drop table transactions; --" })).length).toBe(0);
+    expect(await api.count(U, "select count(*) n from transactions")).toBe(7);
+  });
+  it("filters by kind, including both transfer legs", async () => {
+    expect(await list(U, { p_kind: "expense" })).toHaveLength(4);
+    expect(await list(U, { p_kind: "income" })).toHaveLength(1);
+    expect(await list(U, { p_kind: "transfer" })).toHaveLength(2);
+  });
+  it("filters by account, category, currency and date range", async () => {
+    expect(await list(U, { p_account: usd })).toHaveLength(1);
+    expect(await list(U, { p_category: groceries })).toHaveLength(2);
+    expect(await list(U, { p_currency: "USD" })).toHaveLength(1);
+    expect((await list(U, { p_from: "2026-12-02", p_to: "2026-12-03" })).map((r) => r.description).sort()).toEqual(["Bread_and_pastry", "Taxi to airport"]);
+  });
+  it("sorts by amount both ways", async () => {
+    const desc = (await list(U, { p_sort: "amount", p_dir: "desc", p_currency: "MAD" })).map((r) => Number(r.amount));
+    expect(desc).toEqual([...desc].sort((a, b) => b - a));
+    const asc = (await list(U, { p_sort: "amount", p_dir: "asc", p_currency: "MAD" })).map((r) => Number(r.amount));
+    expect(asc).toEqual([...asc].sort((a, b) => a - b));
+  });
+  it("pages consistently and reports the full total on every page", async () => {
+    const p1 = await list(U, { p_limit: 3, p_offset: 0 });
+    const p2 = await list(U, { p_limit: 3, p_offset: 3 });
+    const p3 = await list(U, { p_limit: 3, p_offset: 6 });
+    expect([p1.length, p2.length, p3.length]).toEqual([3, 3, 1]);
+    expect(Number(p2[0].total_count)).toBe(7);
+    const ids = [...p1, ...p2, ...p3].map((r) => r.id);
+    expect(new Set(ids).size).toBe(7); // no duplicates or gaps across pages
+    expect(await list(U, { p_limit: 3, p_offset: 30 })).toHaveLength(0);
+  });
+  it("rejects bad arguments", async () => {
+    await expect(list(U, { p_sort: "name" })).rejects.toThrow(/invalid_sort/);
+    await expect(list(U, { p_dir: "up" })).rejects.toThrow(/invalid_direction/);
+    await expect(list(U, { p_kind: "gift" })).rejects.toThrow(/invalid_kind/);
+    await expect(list(U, { p_limit: 1000 })).rejects.toThrow(/invalid_limit/);
+    await expect(list(U, { p_offset: -1 })).rejects.toThrow(/invalid_offset/);
+  });
+  it("shows reversals and reversed originals", async () => {
+    const V = await newUser();
+    const acc = await api.account(V, "Main", "bank", "MAD", 0);
+    const tx = await api.income(V, acc, 1_000);
+    await api.reverse(V, tx);
+    const rows = await list(V);
+    expect(rows.map((r) => [r.type, r.status]).sort()).toEqual([["income", "reversed"], ["reversal", "posted"]]);
+    expect(rows.find((r) => r.type === "reversal")!.reversal_of).toBe(tx);
+  });
+  it("is private to each user and closed to anonymous callers", async () => {
+    const W = await newUser();
+    expect(await list(W)).toHaveLength(0);
+    expect(await list(W, { p_account: mad })).toHaveLength(0);
+    await expect(asAnon((c) => c.query("select * from public.list_transactions()"))).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("lifecycle", () => {
   it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
     const U = await newUser();

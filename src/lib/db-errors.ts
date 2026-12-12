@@ -12,6 +12,10 @@ const MESSAGES: Record<string, string> = {
   goal_inactive: "That savings goal is no longer active.",
   goal_requires_savings_account: "Goal contributions must go into a savings account.",
   goal_account_mismatch: "That goal is linked to a different savings account.",
+  transaction_not_found: "That transaction was not found.",
+  already_reversed: "This transaction has already been reversed.",
+  cannot_reverse_reversal: "A reversal cannot be reversed. Record a new entry instead.",
+  not_editable: "Only income and expenses can be edited.",
   balance_negative: "That account is overdrawn, so overdraft cannot be turned off yet.",
 };
 

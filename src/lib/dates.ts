@@ -94,3 +94,10 @@ export function dayHeading(iso: string, today: string): string {
   const rest = fmtUtc(iso, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
   return `${weekday} ${rest}`; // built from parts so the comma Intl adds before a year never appears
 }
+
+/** "12 Dec 2026, 14:05" in the given timezone (UTC if the zone is unknown). */
+export function formatDateTime(iso: string, timeZone: string): string {
+  const fmt = (tz: string) =>
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+  try { return fmt(timeZone); } catch { return fmt("UTC"); }
+}

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "default" | "outline" | "ghost" | "danger";
+type Variant = "default" | "outline" | "ghost" | "danger" | "destructive";
 type Size = "default" | "sm" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
@@ -9,6 +9,7 @@ const VARIANTS: Record<Variant, string> = {
   outline: "border border-line-strong bg-surface text-ink hover:bg-paper",
   ghost: "text-ink-soft hover:bg-paper",
   danger: "text-loss hover:bg-loss-tint",
+  destructive: "bg-loss text-white hover:bg-loss/90",
 };
 const SIZES: Record<Size, string> = {
   default: "h-10 px-4 text-sm",

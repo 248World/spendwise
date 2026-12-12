@@ -21,6 +21,10 @@ describe("friendlyDbError", () => {
     expect(friendlyDbError({ code: "23505" }, undefined, "Budget exists.")).toBe("Budget exists.");
     expect(friendlyDbError({ code: "42501" })).toMatch(/permission/i);
   });
+  it("maps history errors", () => {
+    expect(friendlyDbError({ message: "already_reversed" })).toMatch(/already been reversed/i);
+    expect(friendlyDbError({ message: "not_editable" })).toMatch(/only income and expenses/i);
+  });
   it("handles missing errors", () => {
     expect(friendlyDbError(null)).toBeTruthy();
   });
