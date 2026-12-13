@@ -901,6 +901,78 @@ describe("report functions", () => {
   });
 });
 
+
+describe("settings: accounts and profile", () => {
+  const upd = (u: string, id: string, name: string | null, od: boolean | null, archived: boolean | null) =>
+    asUser(u, (c) => c.query("select public.update_account($1::uuid,$2,$3::boolean,$4::boolean)", [id, name, od, archived]));
+  const acc = async (u: string, id: string) => (await asUser(u, (c) => c.query("select name, allow_overdraft, is_archived, current_balance from accounts where id=$1", [id]))).rows[0];
+
+  it("renames an account, keeps its balance, and records the change", async () => {
+    const U = await newUser();
+    const id = await api.account(U, "Wallet", "cash", "MAD", 5_000);
+    await upd(U, id, "  Pocket money ", null, null);
+    const a = await acc(U, id);
+    expect([a.name, Number(a.current_balance)]).toEqual(["Pocket money", 5_000]);
+    const log = await asUser(U, (c) => c.query("select action from audit_logs where entity_id=$1 order by created_at", [id]));
+    expect(log.rows.map((r) => r.action)).toEqual(["account.create", "account.update"]);
+  });
+  it("refuses a name another of your accounts already uses", async () => {
+    const U = await newUser();
+    await api.account(U, "Main", "bank", "MAD", 0);
+    const other = await api.account(U, "Other", "bank", "MAD", 0);
+    await expect(upd(U, other, "Main", null, null)).rejects.toThrow(/duplicate key/);
+  });
+  it("keeps current settings when a field is left out", async () => {
+    const U = await newUser();
+    const id = await api.account(U, "Keep", "bank", "MAD", 0, true);
+    await upd(U, id, null, null, null);
+    const a = await acc(U, id);
+    expect([a.name, a.allow_overdraft, a.is_archived]).toEqual(["Keep", true, false]);
+  });
+  it("will not switch overdraft off while the account is overdrawn", async () => {
+    const U = await newUser();
+    const id = await api.account(U, "Card", "bank", "MAD", 1_000, true);
+    await api.expense(U, id, 1_500);
+    await expect(upd(U, id, null, false, null)).rejects.toThrow(/balance_negative/);
+    await api.income(U, id, 1_000);
+    await upd(U, id, null, false, null);
+    expect((await acc(U, id)).allow_overdraft).toBe(false);
+  });
+  it("archives and restores; an archived account cannot take new transactions", async () => {
+    const U = await newUser();
+    const id = await api.account(U, "Old", "bank", "MAD", 1_000);
+    const other = await api.account(U, "New", "bank", "MAD", 0);
+    await upd(U, id, null, null, true);
+    expect((await acc(U, id)).is_archived).toBe(true);
+    await expect(api.income(U, id, 100)).rejects.toThrow(/account_archived/);
+    await expect(api.transfer(U, id, other, 100)).rejects.toThrow(/account_archived/);
+    await upd(U, id, null, null, false);
+    await api.income(U, id, 100);
+    expect(await api.balance(U, id)).toBe(1_100);
+  });
+  it("cannot touch another person's account", async () => {
+    const U = await newUser();
+    const V = await newUser();
+    const id = await api.account(U, "Private", "bank", "MAD", 0);
+    await expect(upd(V, id, "Hacked", null, true)).rejects.toThrow(/account_not_found/);
+    expect((await acc(U, id)).name).toBe("Private");
+    await expect(asAnon((c) => c.query("select public.update_account($1::uuid,'x',null,null)", [id]))).rejects.toThrow(/permission denied/);
+  });
+  it("lets people change their own profile preferences, and nothing else about it", async () => {
+    const U = await newUser();
+    const V = await newUser();
+    await asUser(U, (c) => c.query("update profiles set display_name='Amina', default_currency='EUR', timezone='Africa/Casablanca' where id=$1", [U]));
+    const mine = (await asUser(U, (c) => c.query("select display_name, default_currency, timezone from profiles"))).rows[0];
+    expect(mine).toEqual({ display_name: "Amina", default_currency: "EUR", timezone: "Africa/Casablanca" });
+    await expect(asUser(U, (c) => c.query("update profiles set default_currency='XXX' where id=$1", [U]))).rejects.toThrow(/foreign key/i);
+    await expect(asUser(U, (c) => c.query("update profiles set id=$2 where id=$1", [U, V]))).rejects.toThrow(/permission denied/);
+    await expect(asUser(U, (c) => c.query("update profiles set created_at=now() where id=$1", [U]))).rejects.toThrow(/permission denied/);
+    const touched = await asUser(U, (c) => c.query("update profiles set display_name='Hacked' where id=$1", [V]));
+    expect(touched.rowCount).toBe(0);
+    expect((await asUser(V, (c) => c.query("select display_name from profiles"))).rows[0].display_name).not.toBe("Hacked");
+  });
+});
+
 describe("lifecycle", () => {
   it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
     const U = await newUser();

@@ -12,6 +12,7 @@ const ICONS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   swap: "M7 17V5M3.5 8.5L7 5l3.5 3.5M17 7v12M13.5 15.5L17 19l3.5-3.5",
   target: "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM16 12a4 4 0 11-8 0 4 4 0 018 0z",
+  sliders: "M4 8h16M4 16h16M9 5v6M15 13v6",
   bars: "M5 20V11M12 20V4M19 20v-6M3 20h18",
   pie: "M20.5 12A8.5 8.5 0 1112 3.5V12zM15 3.8A8.5 8.5 0 0120.2 9H15z",
   chevrons: "M12 17l-5-5 5-5M18 17l-5-5 5-5",
@@ -43,6 +44,7 @@ const NAV = [
   { href: "/budgets", label: "Budgets", icon: "pie", exact: false },
   { href: "/savings", label: "Savings", icon: "target", exact: false },
   { href: "/accounts", label: "Accounts", icon: "wallet", exact: false },
+  { href: "/settings", label: "Settings", icon: "sliders", exact: false },
 ] as const;
 
 export function AppShell({ name, children }: { name: string; children: ReactNode }) {
@@ -106,7 +108,7 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
           <div className="flex items-center gap-4 text-sm">
             <Link href="/reports" className="text-mute hover:text-ink">Reports</Link>
             <Link href="/accounts" className="text-mute hover:text-ink">Accounts</Link>
-            <form action={signOut}><button type="submit" className="text-mute hover:text-ink">Sign out</button></form>
+            <Link href="/settings" aria-label="Settings" className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${active("/settings", false) ? "bg-ink text-white" : "bg-paper text-ink-soft"}`}>{initial}</Link>
           </div>
         </header>
 

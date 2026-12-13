@@ -4,16 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { toMinorUnits } from "@/lib/money";
 import { onboardingSchema } from "@/lib/validators/auth";
+import { isValidTimeZone } from "@/lib/timezones";
 import type { ActionResult } from "@/types/actions";
-
-function validTimezone(tz: string) {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export async function completeOnboarding(input: unknown): Promise<ActionResult> {
   const parsed = onboardingSchema.safeParse(input);
@@ -21,7 +13,7 @@ export async function completeOnboarding(input: unknown): Promise<ActionResult> 
     return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: parsed.error.flatten().fieldErrors };
   }
   const v = parsed.data;
-  if (!validTimezone(v.timezone)) return { ok: false, error: "Unknown timezone.", fieldErrors: { timezone: ["Unknown timezone"] } };
+  if (!isValidTimeZone(v.timezone)) return { ok: false, error: "Unknown timezone.", fieldErrors: { timezone: ["Unknown timezone"] } };
 
   let opening: number;
   try {

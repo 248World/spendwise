@@ -6,7 +6,7 @@ export const currencyCode = z.string().refine(isSupportedCurrency, "Choose a cur
 export const ACCOUNT_TYPES = ["cash", "bank", "savings", "other"] as const;
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address").max(254);
-const newPassword = z
+export const passwordRule = z
   .string()
   .min(8, "Use at least 8 characters")
   .max(72, "Use at most 72 characters")
@@ -22,7 +22,7 @@ export const registerSchema = z
   .object({
     displayName: z.string().trim().min(1, "Enter your name").max(60),
     email,
-    password: newPassword,
+    password: passwordRule,
     confirmPassword: z.string(),
   })
   .refine((d) => d.password === d.confirmPassword, {
@@ -33,7 +33,7 @@ export const registerSchema = z
 export const forgotSchema = z.object({ email });
 
 export const resetSchema = z
-  .object({ password: newPassword, confirmPassword: z.string() })
+  .object({ password: passwordRule, confirmPassword: z.string() })
   .refine((d) => d.password === d.confirmPassword, {
     path: ["confirmPassword"],
     message: "Passwords do not match",
