@@ -69,3 +69,17 @@ export function toDecimalString(minor: number, currency: string): string {
 export function formatRate(rate: number): string {
   return new Intl.NumberFormat("en", { maximumSignificantDigits: 6 }).format(rate);
 }
+
+/** Fixed decimals for spreadsheets, integer maths only: 55500 MAD -> "555.00", 1500 JPY -> "1500", -5 USD -> "-0.05". */
+export function toFixedString(minor: number, currency: string): string {
+  const exp = currencyExponent(currency);
+  const abs = Math.abs(minor);
+  const base = 10 ** exp;
+  const frac = exp === 0 ? "" : "." + String(abs % base).padStart(exp, "0");
+  return `${minor < 0 ? "-" : ""}${Math.floor(abs / base)}${frac}`;
+}
+
+/** An exchange rate as plain text for exports: up to 12 decimals, no exponent, trailing zeros removed. */
+export function formatRateExact(rate: number): string {
+  return rate.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
+}

@@ -14,3 +14,10 @@ export function previousPeriod(from: string, to: string, daysBetween: (a: string
   const prevTo = addDays(from, -1);
   return { from: addDays(prevTo, -(length - 1)), to: prevTo };
 }
+
+/** "12% more than the previous period", or a plain note when there is nothing to compare with. */
+export function describeChange(c: Change | null, noun = "previous period"): string {
+  if (!c) return "Nothing earlier to compare with";
+  if (c.direction === "flat") return `Same as the ${noun}`;
+  return `${c.pct}% ${c.direction === "up" ? "more" : "less"} than the ${noun}`;
+}

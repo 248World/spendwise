@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toMinorUnits, formatMoney, addMinor, splitMoney, toDecimalString, formatRate } from "./money";
+import { toMinorUnits, formatMoney, addMinor, splitMoney, toDecimalString, formatRate, toFixedString, formatRateExact } from "./money";
 
 describe("money", () => {
   it("parses decimals without float errors", () => {
@@ -47,5 +47,17 @@ describe("money", () => {
   it("formats rates for display", () => {
     expect(formatRate(11.111111111111)).toBe("11.1111");
     expect(formatRate(0.006667)).toBe("0.006667");
+  });
+  it("writes fixed decimals for spreadsheets", () => {
+    expect(toFixedString(55_500, "MAD")).toBe("555.00");
+    expect(toFixedString(-5, "USD")).toBe("-0.05");
+    expect(toFixedString(1_500, "JPY")).toBe("1500");
+    expect(toFixedString(12_345, "KWD")).toBe("12.345");
+  });
+  it("writes rates without exponents or trailing zeros", () => {
+    expect(formatRateExact(11.111111111111)).toBe("11.111111111111");
+    expect(formatRateExact(0.1)).toBe("0.1");
+    expect(formatRateExact(10)).toBe("10");
+    expect(formatRateExact(0.0000073)).toBe("0.0000073");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { percentChange, previousPeriod } from "./compare";
+import { describeChange, percentChange, previousPeriod } from "./compare";
 import { addDays, daysBetween } from "./dates";
 
 describe("percentChange", () => {
@@ -19,5 +19,14 @@ describe("previousPeriod", () => {
   it("is the same length, directly before", () => {
     expect(previousPeriod("2026-12-01", "2026-12-11", daysBetween, addDays)).toEqual({ from: "2026-11-20", to: "2026-11-30" });
     expect(previousPeriod("2026-11-01", "2026-11-30", daysBetween, addDays)).toEqual({ from: "2026-10-02", to: "2026-10-31" });
+  });
+});
+
+describe("describeChange", () => {
+  it("words each case", () => {
+    expect(describeChange({ pct: 12, direction: "up" })).toBe("12% more than the previous period");
+    expect(describeChange({ pct: 5, direction: "down" }, "last month")).toBe("5% less than the last month");
+    expect(describeChange({ pct: 0, direction: "flat" })).toBe("Same as the previous period");
+    expect(describeChange(null)).toBe("Nothing earlier to compare with");
   });
 });

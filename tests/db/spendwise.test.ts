@@ -818,6 +818,89 @@ describe("currencies and exchange rates", () => {
   });
 });
 
+
+describe("report functions", () => {
+  const rpc = (u: string, sql: string, params: unknown[] = []) => asUser(u, async (c) => (await c.query(sql, params)).rows);
+  const spend = (u: string, acc: string, amt: number, cat: string | null, date: string) =>
+    asUser(u, (c) => c.query("select public.record_expense(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_date=>$4::date)", [acc, amt, cat, date]));
+  const earn = (u: string, acc: string, amt: number, cat: string | null, date: string) =>
+    asUser(u, (c) => c.query("select public.record_income(p_account_id=>$1::uuid, p_amount=>$2::bigint, p_category_id=>$3::uuid, p_date=>$4::date)", [acc, amt, cat, date]));
+  const cmp = (u: string, kind: string, cur = "MAD") =>
+    rpc(u, "select * from public.category_comparison('2026-12-01','2026-12-31','2026-11-01','2026-11-30',$1,$2)", [cur, kind]);
+
+  it("compares categories with the previous period, counting only posted rows of that kind and currency", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 10_000_000);
+    const usd = await api.account(U, "USD", "bank", "USD", 10_000_000);
+    const sav = await api.account(U, "Save", "savings", "MAD", 0);
+    const groceries = await api.category("expense", "Groceries");
+    const transport = await api.category("expense", "Transport");
+    const salary = await api.category("income", "Salary");
+    await spend(U, mad, 7_000, groceries, "2026-12-03");
+    await spend(U, mad, 3_000, groceries, "2026-12-20");
+    await spend(U, mad, 4_000, groceries, "2026-11-10");          // previous period
+    await spend(U, mad, 1_500, transport, "2026-12-05");
+    await spend(U, mad, 900, null, "2026-12-06");                  // uncategorized
+    await spend(U, mad, 8_888, groceries, "2026-10-15");           // outside both windows
+    await spend(U, usd, 500, groceries, "2026-12-04");             // other currency
+    const gone = (await spend(U, mad, 9_999, transport, "2026-12-07")).rows[0].record_expense;
+    await api.reverse(U, gone);                                    // reversed: excluded
+    await earn(U, mad, 50_000, salary, "2026-12-01");              // other kind
+    await asUser(U, (c) => c.query("select public.record_transfer(p_from_account=>$1::uuid, p_to_account=>$2::uuid, p_amount=>$3::bigint, p_date=>'2026-12-08'::date)", [mad, sav, 2_000])); // transfer: excluded
+
+    const rows = await cmp(U, "expense");
+    expect(rows.map((r) => [r.category_name, Number(r.total), Number(r.prev_total), Number(r.txn_count)])).toEqual([
+      ["Groceries", 10_000, 4_000, 2],
+      ["Transport", 1_500, 0, 1],
+      ["Uncategorized", 900, 0, 1],
+    ]);
+    const inc = await cmp(U, "income");
+    expect(inc.map((r) => [r.category_name, Number(r.total)])).toEqual([["Salary", 50_000]]);
+  });
+  it("lists a category that only had spending in the previous period", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    await spend(U, mad, 2_500, await api.category("expense", "Travel"), "2026-11-12");
+    const rows = await cmp(U, "expense");
+    expect(rows.map((r) => [r.category_name, Number(r.total), Number(r.prev_total), Number(r.txn_count)])).toEqual([["Travel", 0, 2_500, 0]]);
+  });
+  it("rejects bad arguments", async () => {
+    const U = await newUser();
+    await expect(cmp(U, "gift")).rejects.toThrow(/invalid_kind/);
+    await expect(rpc(U, "select * from public.category_comparison('2026-12-31','2026-12-01','2026-11-01','2026-11-30','MAD','expense')")).rejects.toThrow(/invalid_range/);
+    await expect(rpc(U, "select * from public.category_comparison('2000-01-01','2026-12-01','2026-11-01','2026-11-30','MAD','expense')")).rejects.toThrow(/range_too_large/);
+  });
+  it("measures money moved into and out of savings, ignoring other accounts, reversals and currencies", async () => {
+    const U = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    const other = await api.account(U, "Other", "bank", "MAD", 0);
+    const sav = await api.account(U, "Save", "savings", "MAD", 0);
+    const dt = (to: string, amt: number, date: string, from = mad) =>
+      asUser(U, (c) => c.query("select public.record_transfer(p_from_account=>$1::uuid, p_to_account=>$2::uuid, p_amount=>$3::bigint, p_date=>$4::date) id", [from, to, amt, date]));
+    await dt(sav, 50_000, "2026-12-02");
+    await dt(sav, 20_000, "2026-12-10");
+    await dt(other, 9_000, "2026-12-11");                          // not a savings account
+    await dt(mad, 5_000, "2026-12-15", sav);                       // withdrawal from savings
+    const transferId = (await dt(sav, 7_777, "2026-12-12")).rows[0].id;   // a transfer id, not a leg id
+    const leg = (await pool.query("select id from transactions where transfer_id=$1 and type='transfer_out'", [transferId])).rows[0].id;
+    await api.reverse(U, leg);                                     // reversed: excluded
+    await dt(sav, 1_234, "2026-11-20");                            // before the period
+    const [f] = await rpc(U, "select * from public.savings_flow('2026-12-01','2026-12-31','MAD')");
+    expect([Number(f.deposited), Number(f.withdrawn)]).toEqual([70_000, 5_000]);
+  });
+  it("keeps every report private and closed to anonymous callers", async () => {
+    const U = await newUser();
+    const V = await newUser();
+    const mad = await api.account(U, "Main", "bank", "MAD", 1_000_000);
+    await spend(U, mad, 1_000, null, "2026-12-03");
+    expect(await cmp(V, "expense")).toHaveLength(0);
+    const [f] = await rpc(V, "select * from public.savings_flow('2026-12-01','2026-12-31','MAD')");
+    expect([Number(f.deposited), Number(f.withdrawn)]).toEqual([0, 0]);
+    await expect(asAnon((c) => c.query("select * from public.savings_flow('2026-12-01','2026-12-31','MAD')"))).rejects.toThrow(/permission denied/);
+    await expect(asAnon((c) => c.query("select * from public.category_comparison('2026-12-01','2026-12-31','2026-11-01','2026-11-30','MAD','expense')"))).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("lifecycle", () => {
   it("deleting a user removes their data (cascade) without tripping ledger guards", async () => {
     const U = await newUser();

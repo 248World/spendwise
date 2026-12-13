@@ -2,12 +2,13 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { addMinor, formatMoney } from "@/lib/money";
 import { budgetState } from "@/lib/budgets";
-import { percentChange, previousPeriod, type Change } from "@/lib/compare";
+import { describeChange, percentChange, previousPeriod } from "@/lib/compare";
 import { progressPercent } from "@/lib/goals";
 import { addDays, daysBetween, monthLabel, rangeText, todayIn } from "@/lib/dates";
 import { bucketLabel, bucketTitle, resolveRange } from "@/lib/ranges";
 import { EmptyState, PageHeader, Panel } from "@/components/ui/panel";
 import { Money } from "@/components/ui/money";
+import { Figure } from "@/components/ui/figure";
 import { Badge } from "@/components/ui/badge";
 import { RangeFilter } from "@/components/dashboard/range-filter";
 import { CashflowChart, CashflowLegend, type CashflowPoint } from "@/components/dashboard/cashflow-chart";
@@ -24,22 +25,6 @@ interface BudgetRow { budget_id: string; category_name: string; currency: string
 
 const TOP_CATEGORIES = 6;
 const BAR = { ok: "bg-gain", warning: "bg-warn", over: "bg-loss" } as const;
-
-function changeText(c: Change | null) {
-  if (!c) return "No earlier period to compare";
-  if (c.direction === "flat") return "Same as the previous period";
-  return `${c.pct}% ${c.direction === "up" ? "more" : "less"} than the previous period`;
-}
-
-function Figure({ label, minor, currency, tone, note }: { label: string; minor: number; currency: string; tone: string; note: string }) {
-  return (
-    <div className="px-5 py-4 first:pl-0 md:py-1">
-      <p className="text-sm text-mute">{label}</p>
-      <p className={`mt-1 ${tone}`}><Money minor={minor} currency={currency} size="lg" /></p>
-      <p className="mt-1 text-xs text-mute">{note}</p>
-    </div>
-  );
-}
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
@@ -156,9 +141,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       {/* Period figures: one ruled strip, not three boxes */}
       <section aria-label="This period" className="grid divide-y divide-line rounded-xl border border-line bg-surface px-5 md:grid-cols-3 md:divide-x md:divide-y-0 md:px-8 md:py-5">
-        <Figure label="Income" minor={income} currency={cur} tone="text-gain" note={changeText(percentChange(income, prevIncome))} />
-        <div className="md:pl-5"><Figure label="Expenses" minor={expense} currency={cur} tone="text-loss" note={changeText(percentChange(expense, prevExpense))} /></div>
-        <div className="md:pl-5"><Figure label="Net cash flow" minor={net} currency={cur} tone={net < 0 ? "text-loss" : "text-gain"} note={net < 0 ? "You spent more than you earned" : net > 0 ? "You kept more than you spent" : "Income matched spending"} /></div>
+        <Figure label="Income" tone="text-gain" note={describeChange(percentChange(income, prevIncome))}><Money minor={income} currency={cur} size="lg" /></Figure>
+        <div className="md:pl-5"><Figure label="Expenses" tone="text-loss" note={describeChange(percentChange(expense, prevExpense))}><Money minor={expense} currency={cur} size="lg" /></Figure></div>
+        <div className="md:pl-5"><Figure label="Net cash flow" tone={net < 0 ? "text-loss" : "text-gain"} note={net < 0 ? "You spent more than you earned" : net > 0 ? "You kept more than you spent" : "Income matched spending"}><Money minor={net} currency={cur} size="lg" /></Figure></div>
       </section>
 
       <Panel title="Money in and out" action={<CashflowLegend />} bodyClassName="pt-6">

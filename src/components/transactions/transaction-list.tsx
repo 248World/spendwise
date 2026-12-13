@@ -22,6 +22,22 @@ export interface TxRow {
 export const TX_SELECT =
   "id, type, direction, status, amount, currency, description, counterparty, occurred_on, account:accounts(name), category:categories(name), original_amount, original_currency";
 
+/** A row as returned by the list_transactions database function. */
+export interface HistoryRpcRow {
+  id: string; type: TxRow["type"]; direction: TxRow["direction"]; status: TxRow["status"]; amount: number; currency: string;
+  description: string; counterparty: string | null; occurred_on: string; account_name: string; category_name: string | null;
+  original_amount: number | null; original_currency: string | null;
+}
+
+export function fromHistoryRow(r: HistoryRpcRow): TxRow {
+  return {
+    id: r.id, type: r.type, direction: r.direction, status: r.status, amount: Number(r.amount), currency: r.currency,
+    description: r.description, counterparty: r.counterparty, occurred_on: r.occurred_on,
+    account: { name: r.account_name }, category: r.category_name ? { name: r.category_name } : null,
+    original_amount: r.original_amount == null ? null : Number(r.original_amount), original_currency: r.original_currency,
+  };
+}
+
 const KIND: Record<TxRow["type"], string> = {
   income: "Income", expense: "Expense", transfer_out: "Transfer out", transfer_in: "Transfer in", reversal: "Reversal",
 };

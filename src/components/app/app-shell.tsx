@@ -12,6 +12,7 @@ const ICONS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   swap: "M7 17V5M3.5 8.5L7 5l3.5 3.5M17 7v12M13.5 15.5L17 19l3.5-3.5",
   target: "M21 12a9 9 0 11-18 0 9 9 0 0118 0zM16 12a4 4 0 11-8 0 4 4 0 018 0z",
+  bars: "M5 20V11M12 20V4M19 20v-6M3 20h18",
   pie: "M20.5 12A8.5 8.5 0 1112 3.5V12zM15 3.8A8.5 8.5 0 0120.2 9H15z",
   chevrons: "M12 17l-5-5 5-5M18 17l-5-5 5-5",
   out: "M9 4.5H5.5v15H9M15 8l4 4-4 4M19 12H9",
@@ -37,6 +38,7 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: "home", exact: false },
   { href: "/transactions", label: "Transactions", icon: "list", exact: true },
+  { href: "/reports", label: "Reports", icon: "bars", exact: false },
   { href: "/transfers/new", label: "Move money", icon: "swap", exact: false },
   { href: "/budgets", label: "Budgets", icon: "pie", exact: false },
   { href: "/savings", label: "Savings", icon: "target", exact: false },
@@ -102,6 +104,7 @@ export function AppShell({ name, children }: { name: string; children: ReactNode
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/90 px-4 backdrop-blur md:hidden">
           <Link href="/dashboard" aria-label="SpendWise overview"><Wordmark /></Link>
           <div className="flex items-center gap-4 text-sm">
+            <Link href="/reports" className="text-mute hover:text-ink">Reports</Link>
             <Link href="/accounts" className="text-mute hover:text-ink">Accounts</Link>
             <form action={signOut}><button type="submit" className="text-mute hover:text-ink">Sign out</button></form>
           </div>
